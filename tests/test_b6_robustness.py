@@ -209,9 +209,16 @@ class TestCsvFormulaSanitize(unittest.TestCase):
 
     def test_sanitize_prefixes_dangerous_leads(self):
         import export
-        for v in ("=1+1", "+3", "-2", "@SUM(A1)"):
+        for v in ("=1+1", "@SUM(A1)", "-cmd|' /C calc'!A0", "+86 13800138000"):
             self.assertTrue(export.sanitize_csv_formula(v).startswith("'"),
                             f"{v!r} 未被中和")
+
+    def test_sanitize_leaves_plain_numbers(self):
+        """纯数字豁免（2026-10-29 修正）：负数/小数被中和会变文本，Excel 求和得 0。"""
+        import export
+        for v in ("-2", "+3", "-1234.56", "0", "42"):
+            self.assertEqual(export.sanitize_csv_formula(v), v,
+                             f"{v!r} 被误中和成文本")
 
     def test_sanitize_leaves_normal_values(self):
         import export

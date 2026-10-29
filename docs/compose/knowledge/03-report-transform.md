@@ -48,6 +48,7 @@ POST /report/preview   sql_query / id / pool_id / allow_write（hidden+checkbox 
 ```text
 /export?id=N[&format=json][&charset=utf8|gbk][&zip=1]
         [&smart_quotes=1,2,4][&json_no_quotes=1]
+        [&target=file|table|text][&marker=quote|formula|html][&text_guard=1]
         [&f_*/op_*/sort/nested_filter/cols/result=...]
 ```
 
@@ -65,6 +66,13 @@ POST /report/preview   sql_query / id / pool_id / allow_write（hidden+checkbox 
 - 导出 CSV：**QUOTE_ALL + BOM + `\n`**；API CSV：**QUOTE_MINIMAL + CRLF + 仅 pretty BOM**（勿混用）。
 - 共用序列化：`export.rows_to_csv`（导出 / API / 审计）。
 - **CSV 公式中和默认关闭**（B6-8）：`rows_to_csv(..., sanitize_formula=False)` 为默认，**默认输出字节必须逐字节不变**；启用时以 `= + - @ \t \r` 开头的单元格加 `'` 前缀（防 Excel/WPS 当公式/DDE 执行），仅导出对话框勾选生效。
+- **中和精化（2026-10-29）**：`sanitize_csv_formula` 对**纯数字豁免**——`-5`、`-1234.56` 不再加 `'`（否则 Excel 里求和得 0）；`= + - @` 的其余情况（`=cmd|...`、`+86 138...`）照旧中和。
+- **剪贴板出口（`target`）**：`file` 下载（默认）/ `table` 粘贴进表格 / `text` 原文。`table` 出 **TSV**：TAB 分隔、CRLF、QUOTE_MINIMAL、无 BOM、无截断尾注、末行不留换行；**格内 TAB 换空格**（Excel 会吞 TAB），格内换行靠引号还原；数字裸输出。`text` 与文件同内容，只去 BOM 与截断尾注，恒 UTF-8；`table` 忽略 `format/charset/zip/smart_quotes`。
+- **文本标记（`marker`，仅 `table`）**：`quote`（默认，`'000123`）/ `formula`（`="000123"`）/ `html`（服务端回 JSON + `as_text` 矩阵，前端套 `mso-number-format`）；文件导出恒用 `formula`（CSV 里撇号会原样显示）。**实测**：撇号粘进 Excel/WPS 会**显示出来**；HTML 粘贴后前导零丢失、公式被求值成 `#REF!`——两者仍保留为可选项，默认按需求方拍板取 `quote`。依据 `docs/compose/reports/2026-10-29-excel-paste-marker-probe.md`。
+- **长编号/前导零（`text_guard=1`）**：纯数字且（前导零 或 ≥16 位）才转文本；<16 位交给 Excel 当数值（15 位内不丢精度，`1E+15` 只是显示）。
+- **剪贴板响应**：`table`/`text` 回 `text/plain; charset=utf-8`，`marker=html` 回 `text/html; charset=utf-8`（直接是 `<table>` 片段，**不塞 JSON**）；无 `Content-Disposition`，带 `X-Export-Rows/Cols/Chars`；错误分支在 `server._handle_export` 按 `target` 分流回纯文本，**不走 HTML 错误页**（否则前端 fetch 拿到整页 HTML）。
+- **前端脚本位置**：剪贴板交互（`initExportClipboard`）在 `report._FOOTER_GLUE`，由 `initReportPage()` 幂等调用；**不得写进 `<main>` 里的弹窗 HTML**——无刷新换页是 innerHTML 替换，`<main>` 内脚本要靠 `_reinitAfterSwap` 重建才执行，写在那儿会漏绑 submit（2026-10-29 实测：HTML 模式没被拦截，浏览器直接打开了 `/export` 的响应）。
+- **验收状态（2026-10-29）**：`http://IP` 下的 `execCommand` 路径用户已实测通过（HTML 模式可正常写入剪贴板）；**https 反代下的 `navigator.clipboard` 路径与 `="..."` 公式外壳的粘贴观感仍待实测**。撇号可见、HTML 失效有截图证据（`docs/compose/reports/2026-10-29-excel-paste-marker-probe.md`）。
 
 ## 写操作护栏（PH-05）
 

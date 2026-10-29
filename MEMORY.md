@@ -37,3 +37,4 @@
 - **GitHub 操作慢时用本机代理 `http://127.0.0.1:6012`（用户指示 2026-10-05）**：直连 `git clone` 极慢；设 `https_proxy`/`http_proxy`/`all_proxy` 后 API 秒级返回。**clone 类命令一律加 `timeout` 并放后台作业**。
 - **GitHub 分支改名的重定向只覆盖网页/API，不覆盖 git refspec（实测 2026-10-05）**：`main` 改名 `V1` 后 `git ls-remote origin main` 为空、老 clone 的 `origin/main` 永不更新（假「Already up to date」）。冻结旧线的可核查依据是 `GET /repos/{o}/{r}/rules/branches/<branch>` 与真实 push 被拒（`GH013`）；**`git push --dry-run` 不触发规则检查，不能当冻结证据**。
 - **浅克隆切分支必须先补 refspec（实测 2026-10-05）**：`git fetch origin V1` 只写 `FETCH_HEAD`，紧接 `checkout V1` 报 `pathspec ... did not match`；正确 `git fetch --depth 1 origin V1:refs/remotes/origin/V1 && git checkout -B V1 origin/V1`（见切换指南 Q10）。浅克隆往返切换时 `status` 报 diverged 属噪音。
+- **导出剪贴板默认标记 = 撇号（用户拍板 2026-10-29）**：三种标记（撇号/公式外壳/HTML）都做成导出选项，默认撇号——尽管实测 Excel/WPS 粘贴后撇号可见；同类「默认值与实测冲突」不再自行取舍。

@@ -37,6 +37,7 @@ import io
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 import urllib.parse
@@ -55,6 +56,10 @@ from result_transform import select_columns, column_indices, transform_rows
 # 导出取「全量行」用的 page_size 哨兵。Python 切片对超大 stop 会自动截到末尾，
 # 10 亿行以上的报告不可能存在（内存先耗尽），故该值等价于「不翻页」。
 _EXPORT_ALL_ROWS_PAGE_SIZE = 2 ** 31 - 1
+
+# 导出出口形态与剪贴板文本标记方式（见 docs/compose/spec/2026-10-29-export-clipboard-design.md）
+_EXPORT_TARGETS = ("file", "table", "text")
+_EXPORT_MARKERS = ("quote", "formula", "html")
 
 
 def _load_and_transform(sql_query: str, pool_config: dict,
@@ -133,14 +138,57 @@ def _load_and_transform(sql_query: str, pool_config: dict,
 
 _DANGEROUS_LEADS = ("=", "+", "-", "@", "\t", "\r")
 
+# 纯数字（整数/小数、可带符号）：虽以 + / - 开头但不是公式注入，中和必须豁免——
+# 否则 -5、-1234.56 会变成文本，用户在 Excel 里求和得 0。
+_PLAIN_NUMBER_RE = re.compile(r"^[+-]?\d+(\.\d+)?$")
+# 纯整数：文本化（前导零 / 长编号）只认这种形态
+_PLAIN_INTEGER_RE = re.compile(r"^[+-]?\d+$")
+
+
+def needs_text_guard(value) -> bool:
+    """纯数字且（前导零 或 有效位数 ≥ 16）时需要按文本保留。
+
+    Excel 只有 15 位精度：18 位身份证/订单号直接粘会丢位，前导零会被当数字丢掉。
+    """
+    s = value if isinstance(value, str) else str(value)
+    if not _PLAIN_INTEGER_RE.match(s):
+        return False
+    digits = s[1:] if s[:1] in ("+", "-") else s
+    return (len(digits) > 1 and digits[0] == "0") or len(digits) >= 16
+
+
+def needs_formula_neutralize(value) -> bool:
+    """是否需要在 Excel 里中和公式引导符（纯数字豁免）。"""
+    s = value if isinstance(value, str) else str(value)
+    if not s or s[:1] not in _DANGEROUS_LEADS:
+        return False
+    return not _PLAIN_NUMBER_RE.match(s)
+
+
+def apply_text_marker(text: str, marker: str) -> str:
+    """按渠道给单元格加「按文本保存」标记。
+
+    quote   → '000123     （最轻，但 Excel/WPS 粘贴后会显示撇号）
+    formula → ="000123"   （被当公式求值成字符串，不露字符）
+    html    → 原样返回     （由前端按 as_text 矩阵套 mso-number-format）
+    """
+    if marker == "formula":
+        return '="' + text.replace('"', '""') + '"'
+    if marker == "html":
+        return text
+    return "'" + text
+
 
 def sanitize_csv_formula(value) -> str:
-    """为以公式引导符开头的单元格加前缀 '，使 Excel/WPS 不当公式执行。"""
+    """为以危险引导符开头、且不是纯数字的单元格加前缀 '，避免 Excel/WPS 当公式执行。"""
     s = value if isinstance(value, str) else str(value)
-    return ("'" + s) if s[:1] in _DANGEROUS_LEADS else s
+    if s[:1] in _DANGEROUS_LEADS and not _PLAIN_NUMBER_RE.match(s):
+        return "'" + s
+    return s
 
 def rows_to_csv(header, rows, *, bom=True, quoting=csv.QUOTE_ALL,
                 encoding="utf-8", lineterminator="\n",
+                delimiter: str = ",",
                 sanitize_formula: bool = False):
     """
     将表头与行数据序列化为 CSV 文本（导出 / API / 审计页三处共用的统一实现）。
@@ -154,6 +202,7 @@ def rows_to_csv(header, rows, *, bom=True, quoting=csv.QUOTE_ALL,
         encoding: "utf-8" 返回 str；"utf-8-sig" 返回 utf-8-sig 编码的 bytes
                   （自带 BOM 字节，等价于调用方自行 .encode("utf-8-sig")）。
         lineterminator: 行结束符（默认 "\\n"；需要 CRLF 时传 "\\r\\n"）。
+        delimiter: 字段分隔符（默认 ","；表格粘贴模式传 "\t"）。
         sanitize_formula: 为 True 时对以危险公式引导符（= + - @ \t \r）开头的
                           单元格加前缀 '，避免 Excel/WPS 当公式执行（默认 False，
                           输出与不传该参数时逐字节一致）。
@@ -163,7 +212,7 @@ def rows_to_csv(header, rows, *, bom=True, quoting=csv.QUOTE_ALL,
     output = io.StringIO()
     if bom:
         output.write("\ufeff")
-    writer = csv.writer(output, delimiter=",", quotechar='"',
+    writer = csv.writer(output, delimiter=delimiter, quotechar='"',
                         quoting=quoting, lineterminator=lineterminator)
     if sanitize_formula:
         writer.writerow([sanitize_csv_formula(c) for c in header])
@@ -191,7 +240,9 @@ def export_report_to_csv(sql_query: str, pool_config: dict,
                          *, report_id: int = None,
                          report_config: dict = None,
                          conn=None,
-                         sanitize_formula: bool = False) -> str:
+                         sanitize_formula: bool = False,
+                         bom: bool = True,
+                         truncation_note: bool = True) -> str:
     """
     执行查询并将结果导出为 CSV 字符串。
 
@@ -219,13 +270,119 @@ def export_report_to_csv(sql_query: str, pool_config: dict,
 
     # 序列化为 CSV（QUOTE_ALL 全字段加双引号 + BOM + "\n" 行尾，与既有输出一致）
     rows_out = [[row[i] for i in display_indices] for row in filtered]
-    content = rows_to_csv(output_columns, rows_out, bom=True,
+    content = rows_to_csv(output_columns, rows_out, bom=bom,
                           quoting=csv.QUOTE_ALL, lineterminator="\n",
                           sanitize_formula=sanitize_formula)
-    if truncated:
+    if truncated and truncation_note:
         content += (f"# 注意：查询结果超过 {max_rows} 行上限，"
                     f"已截断为前 {max_rows} 行数据\n")
     return content
+
+
+def build_table_payload(output_columns, rows, *, text_guard: bool = False,
+                        sanitize_formula: bool = False, marker: str = "quote"):
+    """把结果集转成「粘贴进表格」模式的两份表示。
+
+    返回 (header_cells, matrix_cells, as_text)：
+      header_cells — 表头单元格文本
+      matrix_cells — 数据单元格文本（已加标记；格内 TAB 已换成空格，Excel 会吞 TAB）
+      as_text      — 与 matrix_cells 同形的布尔矩阵，True 表示「这格要按文本保存」
+                     （marker=html 时前端据此套 mso-number-format，服务端不加字符标记）
+    """
+    header = [format_cell(c) for c in output_columns]
+    matrix, as_text = [], []
+    for row in rows:
+        row_cells, row_flags = [], []
+        for value in row:
+            text = format_cell(value).replace("\t", " ")
+            marked = False
+            if text_guard and needs_text_guard(text):
+                text = apply_text_marker(text, marker)
+                marked = True
+            if sanitize_formula and not marked and needs_formula_neutralize(text):
+                text = apply_text_marker(text, marker)
+                marked = True
+            row_cells.append(text)
+            row_flags.append(marked)
+        matrix.append(row_cells)
+        as_text.append(row_flags)
+    return header, matrix, as_text
+
+
+def table_payload_to_tsv(header, matrix) -> str:
+    """表格粘贴模式的 TSV：TAB 分隔、CRLF、QUOTE_MINIMAL、无 BOM、末行不带换行。
+
+    QUOTE_MINIMAL 会给含 TAB/引号/换行的单元格加引号并双写引号——Excel/WPS 的
+    粘贴解析器认这套（格内换行能还原）。
+    """
+    output = io.StringIO()
+    writer = csv.writer(output, delimiter="\t", quotechar='"',
+                        quoting=csv.QUOTE_MINIMAL, lineterminator="\r\n")
+    writer.writerow(header)
+    for row in matrix:
+        writer.writerow(row)
+    text = output.getvalue()
+    # 末行不留换行：否则 Excel 粘贴后多一个空行
+    return text[:-2] if text.endswith("\r\n") else text
+
+
+def _escape_html(text: str) -> str:
+    """HTML 文本转义（只转 & < >，引号留着更易读）。"""
+    return (str(text).replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;"))
+
+
+def table_payload_to_html(header, matrix, as_text) -> str:
+    r"""把表格载荷渲染成可直接放进剪贴板的 HTML `<table>` 片段。
+
+    `as_text` 为 True 的单元格套 `mso-number-format:'\@'`（Excel/WPS 的文本格式），
+    不依赖任何前缀字符；格内换行转 `<br>`。
+    """
+    parts = ['<table border="0" cellspacing="0" cellpadding="2"><tr>']
+    for cell in header:
+        parts.append("<td><b>%s</b></td>" % _escape_html(cell))
+    parts.append("</tr>")
+    for row_idx, row in enumerate(matrix):
+        parts.append("<tr>")
+        for col_idx, cell in enumerate(row):
+            body = _escape_html(cell).replace("\n", "<br>")
+            flags = as_text[row_idx] if row_idx < len(as_text) else []
+            if col_idx < len(flags) and flags[col_idx]:
+                parts.append('<td style="mso-number-format:\'\\@\'">%s</td>' % body)
+            else:
+                parts.append("<td>%s</td>" % body)
+        parts.append("</tr>")
+    parts.append("</table>")
+    return "".join(parts)
+
+
+def export_report_to_table(sql_query: str, pool_config: dict,
+                           filters=None,
+                           columns: list[str] = None,
+                           result_index: int = 0,
+                           sorts=None,
+                           max_rows: int = None,
+                           _truncated_out: list = None,
+                           nested_filter=None,
+                           *, report_id: int = None,
+                           report_config: dict = None,
+                           conn=None,
+                           marker: str = "quote",
+                           text_guard: bool = False,
+                           sanitize_formula: bool = False):
+    """执行查询并返回表格粘贴模式的数据：(header, matrix, as_text, truncated)。"""
+    output_columns, display_indices, filtered, truncated = _load_and_transform(
+        sql_query, pool_config, filters, columns, result_index, sorts,
+        max_rows=max_rows, nested_filter=nested_filter,
+        report_id=report_id, report_config=report_config, conn=conn)
+    if truncated and _truncated_out is not None:
+        _truncated_out.append(True)
+    rows_out = [[row[i] for i in display_indices] for row in filtered]
+    header, matrix, as_text = build_table_payload(
+        output_columns, rows_out, text_guard=text_guard,
+        sanitize_formula=sanitize_formula, marker=marker)
+    return header, matrix, as_text, truncated
 
 
 def export_report_to_json(sql_query: str, pool_config: dict,
@@ -478,6 +635,19 @@ def handle_export(conn, query: str,
     if qs.get("sanitize_formula", [None])[0] == "1":
         sanitize_formula = True
 
+    # 出口形态：file（默认，下载文件）/ table（粘贴进 Excel 的表格）/ text（原文）
+    target = (qs.get("target", ["file"])[0] or "file").strip().lower()
+    if target not in _EXPORT_TARGETS:
+        target = "file"
+    # 文本标记方式：仅 table 生效（file 恒 formula，text 忽略）
+    marker = (qs.get("marker", ["quote"])[0] or "quote").strip().lower()
+    if marker not in _EXPORT_MARKERS:
+        marker = "quote"
+    if target == "file":
+        marker = "formula"
+    # 长编号 / 前导零按文本保留
+    text_guard = qs.get("text_guard", [None])[0] == "1"
+
     # 多结果集索引
     result_index = parse_result_index(qs)
 
@@ -496,30 +666,69 @@ def handle_export(conn, query: str,
             export_limit = m
     truncated_sink = []
 
+    # 智能去引号位图（仅 JSON 有意义，提前算好供 file / text 两条出口共用）。
+    # 兼容映射：旧「值无引号」json_no_quotes=1 等价面板全开（0b111）；
+    # 两者同传时以 json_no_quotes=1 为全开，否则使用 smart_quotes 参数。
+    smart_quote_flags = 0
+    if export_format == "json":
+        if json_no_quotes:
+            smart_quote_flags = (app_config.SMART_FLAG_DECIMAL
+                                 | app_config.SMART_FLAG_SCIENTIFIC
+                                 | app_config.SMART_FLAG_THOUSAND)
+        else:
+            sq_vals = qs.get("smart_quotes", [])
+            if sq_vals and sq_vals[0]:
+                try:
+                    for tok in sq_vals[0].split(","):
+                        v = int(tok)
+                        if not 1 <= v <= 7:
+                            raise ValueError(tok)
+                        smart_quote_flags |= v
+                except ValueError:
+                    # 任一元素非法（非整数或超出位 1/2/4 范围）→ 整体视为 0
+                    smart_quote_flags = 0
+
     # 执行导出
+    table_content_type = "text/plain; charset=utf-8"
+    table_rows = table_cols = 0
     try:
-        if export_format == "json":
-            # 智能去引号位图：仅 JSON 分支解析（CSV 天然不受影响，不解析不传递）。
-            # 兼容映射：旧「值无引号」json_no_quotes=1 等价面板全开（0b111）；
-            # 两者同传时以 json_no_quotes=1 为全开，否则使用 smart_quotes 参数。
-            smart_quote_flags = 0
-            if json_no_quotes:
-                smart_quote_flags = (app_config.SMART_FLAG_DECIMAL
-                                     | app_config.SMART_FLAG_SCIENTIFIC
-                                     | app_config.SMART_FLAG_THOUSAND)
+        if target == "table":
+            header, matrix, as_text, _trunc = export_report_to_table(
+                report_config["sql_query"], pool_config, filters,
+                custom_columns, result_index, sorts=sorts,
+                max_rows=export_limit, _truncated_out=truncated_sink,
+                nested_filter=nested_filter,
+                report_id=report_id, report_config=report_config, conn=conn,
+                marker=marker, text_guard=text_guard,
+                sanitize_formula=sanitize_formula)
+            table_rows, table_cols = len(matrix), len(header)
+            if marker == "html":
+                # HTML 模式：直接给 <table> 片段（不塞 JSON——前端只负责把它写进剪贴板）
+                content = table_payload_to_html(header, matrix, as_text)
+                table_content_type = "text/html; charset=utf-8"
             else:
-                sq_vals = qs.get("smart_quotes", [])
-                if sq_vals and sq_vals[0]:
-                    try:
-                        smart_quote_flags = 0
-                        for tok in sq_vals[0].split(","):
-                            v = int(tok)
-                            if not 1 <= v <= 7:
-                                raise ValueError(tok)
-                            smart_quote_flags |= v
-                    except ValueError:
-                        # 任一元素非法（非整数或超出位 1/2/4 范围）→ 整体视为 0
-                        smart_quote_flags = 0
+                content = table_payload_to_tsv(header, matrix)
+        elif target == "text":
+            # 原文模式：与文件导出同内容，去掉 BOM 与截断尾注（剪贴板是 Unicode 文本）
+            if export_format == "json":
+                content = export_report_to_json(
+                    report_config["sql_query"], pool_config,
+                    report_config["name"], filters,
+                    smart_quote_flags=smart_quote_flags,
+                    columns=custom_columns, result_index=result_index,
+                    sorts=sorts, max_rows=export_limit,
+                    _truncated_out=truncated_sink, nested_filter=nested_filter,
+                    report_id=report_id, report_config=report_config, conn=conn)
+            else:
+                content = export_report_to_csv(
+                    report_config["sql_query"], pool_config, filters,
+                    custom_columns, result_index, sorts=sorts,
+                    max_rows=export_limit, _truncated_out=truncated_sink,
+                    nested_filter=nested_filter,
+                    report_id=report_id, report_config=report_config, conn=conn,
+                    sanitize_formula=sanitize_formula,
+                    bom=False, truncation_note=False)
+        elif export_format == "json":
             content = export_report_to_json(
                 report_config["sql_query"], pool_config,
                 report_config["name"], filters,
@@ -538,6 +747,20 @@ def handle_export(conn, query: str,
                 sanitize_formula=sanitize_formula)
     except Exception as e:
         return 500, f"导出失败: {e}", {}
+
+    # 剪贴板出口：不带 Content-Disposition，回文本/JSON + 供前端校验的头
+    if target in ("table", "text"):
+        headers = {
+            "Content-Type": (table_content_type if target == "table"
+                             else "text/plain; charset=utf-8"),
+            "X-Export-Chars": str(len(content)),
+        }
+        if target == "table":
+            headers["X-Export-Rows"] = str(table_rows)
+            headers["X-Export-Cols"] = str(table_cols)
+        if truncated_sink:
+            headers["X-Export-Truncated"] = "1"
+        return 200, content.encode("utf-8"), headers
 
     # 构建 Content-Disposition 文件名
     raw_name, ascii_name, encoded_name = _build_export_filename(

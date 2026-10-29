@@ -70,6 +70,7 @@ from render import (
     build_filter_action_html, build_clear_filters_href,
     build_report_switcher_html,
     build_api_urls_section_html, build_flash_html,
+    EXPORT_CLIPBOARD_JS,
     _MD_CSS,
 )
 import markdown_render
@@ -618,6 +619,8 @@ _FOOTER_GLUE = r"""
  function initReportPage() {
    initDragHandlers();
    initSortDragHandlers();
+   /* 导出/剪贴板：页面级行为，换页后由 _reinitAfterSwap → initReportPage 重放（幂等） */
+   if (typeof initExportClipboard === 'function') initExportClipboard();
    /* 换页/首屏重放：当前可见页卡里若已有 mermaid（如 @ 直达带锚点），
       也要渲染出来。隐藏页卡不渲染（见 gotoTab）。 */
    renderTabMermaid(document.querySelector('.tabpanel.active'));
@@ -797,6 +800,7 @@ function initDragHandlers() {
   });
 }
 document.addEventListener('DOMContentLoaded', initReportPage);
+""" + EXPORT_CLIPBOARD_JS + r"""
 
 function initSortDragHandlers() {
   var list = document.getElementById('sortList');

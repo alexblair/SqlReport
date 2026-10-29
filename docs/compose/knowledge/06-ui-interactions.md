@@ -102,7 +102,8 @@
 - **树/列表行的点击语义（交互统一，2026-10-12）**：一次点击只能有一件事。折叠必须归**独立箭头**（`.cat-expand` / `[data-chevron]`），行点击做本树主职责（`/config/reports` 左树 = `catTreeLocate` 滚动定位 + `.row-highlight` 高亮；报表中心 `#rc-tree` = 筛选/选中）。新增树组件必须同时提供两件东西：行级主行为 + 独立展开箭头。
 - **代码面颜色契约**：凡以 `--code-bg`（深色）为底的控件，必须自带 `:focus` 规则回写 `background/color`；通用 `:focus` 规则的特异性 (0,1,1) 会盖过单类名 (0,1,0)。
 - **`buildReportUrl(overrides)`**：报表页 URL 唯一构造，显式处理 id/page_size/result/sort/dir/cols，其余参数（`nested_filter`、`sql_query`、`f_*`、`op_*`）一律透传。
-- **JSON 导出恒 UTF-8**：`export.handle_export` 解析后强制 `charset="utf8"`（含 ZIP 内 `.json`）；导出面板选 JSON 时把字符集单选置为 UTF-8 并禁用，CSV 仍默认 GBK。镜像控件**不带 `name`**，避免同名参数重复提交。
+- **JSON 导出恒 UTF-8**：`export.handle_export` 强制 `charset="utf8"`（含 ZIP 内 json）；面板选 JSON 时字符集置 UTF-8 并禁用，CSV 默认 GBK。镜像控件不带 `name`。
+- **导出「输出到」/「文本标记」三选一**：见 03 导出段。
 - **`_PAGE_HEADER_TEMPLATE.substitute` 有两处调用**（`render_page_header` 与 `render_audit_page`）：新增模板占位符必须两处同步传参，漏一处即 `KeyError`。
 - 验收脚本自身的坑（陈旧 cookie、`Page.navigate` 清空 `window.*`、选择器想当然、`children` 下标被占位元素污染、拖到自己身上是 no-op）见 `08-testing-conventions.md` 易踩坑 #22、#28 与「两败必停」。
 

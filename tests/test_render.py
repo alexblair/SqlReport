@@ -1106,6 +1106,47 @@ class TestBuildControlsBarHtml(unittest.TestCase):
         self.assertIn('name="cols"', result)
         self.assertIn('name="result"', result)
 
+    def test_export_modal_clipboard_options(self):
+        """剪贴板导出：目标三选一 + 文本标记三选一 + 长编号开关（2026-10-29）"""
+        result = build_export_modal_html(1, [], [], "", ["id", "name"], 0)
+        # 输出到：三选一，默认下载文件
+        self.assertIn('name="target"', result)
+        for value in ('file', 'table', 'text'):
+            self.assertIn('name="target" value="%s"' % value, result)
+        self.assertIn('name="target" value="file" checked', result)
+        # 文本标记：三选一，默认撇号，默认整组隐藏（只在粘贴进表格时出现）
+        self.assertIn('name="marker"', result)
+        for value in ('quote', 'formula', 'html'):
+            self.assertIn('name="marker" value="%s"' % value, result)
+        self.assertIn('name="marker" value="quote" checked', result)
+        self.assertIn('id="export-marker-fs" style="display:none"', result)
+        # 长编号 / 前导零开关
+        self.assertIn('name="text_guard"', result)
+        # 联动用到的容器 id
+        for fid in ('export-format-fs', 'export-charset-fs', 'export-smart-fs',
+                    'export-excel-fs'):
+            self.assertIn('id="%s"' % fid, result)
+        # 兜底只有提示条 + 按钮位，弹窗里不出现数据文本框
+        self.assertIn('id="export-clip-notice"', result)
+        self.assertNotIn('<textarea', result)
+
+    def test_export_modal_has_no_inline_script(self):
+        """剪贴板脚本必须放 footer 胶水：<main> 内脚本换页重排时不可靠（2026-10-29 修）。
+
+        曾经的 bug：脚本写在弹窗 HTML 里，选择 HTML 模式后点复制没有拦截 submit，
+        浏览器直接打开 /export 的响应（HTML 模式当时回的是 JSON）。
+        """
+        import report
+        modal = build_export_modal_html(1, [], [], "", ["id", "name"], 0)
+        self.assertNotIn("<script", modal.lower())
+        self.assertIn("function initExportClipboard", report._FOOTER_GLUE)
+        self.assertIn("onExportSubmit", report._FOOTER_GLUE)
+        # 注册点：换页重放走 initReportPage
+        self.assertIn("initExportClipboard()", report._FOOTER_GLUE)
+        # HTML 模式取 text/html，不再解析 JSON
+        self.assertIn("text/html", report._FOOTER_GLUE)
+        self.assertNotIn("JSON.parse", report._FOOTER_GLUE)
+
     def test_page_size_selector(self):
         """包含页大小选择器"""
         result = build_controls_bar_html(1, 20, [], [], "", ["id", "name"], 0,

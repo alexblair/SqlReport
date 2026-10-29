@@ -17,7 +17,7 @@
 | `report.py` | 报表页、分页排序筛选 URL 解析、`execute_report` |
 | `result_transform.py` | **纯函数**筛选/排序/列选择（页/导出/API/预设共用） |
 | `filter_help.py` | 筛选语法帮助文案单一来源 |
-| `export.py` | CSV/JSON/ZIP 导出 |
+| `export.py` | CSV/JSON/ZIP 导出 + 剪贴板出口（`target` 取 table / text，TSV 或原文） |
 | `api_handler.py` | `/api/*`、Key、CORS、静态 `.json`、预设/模板 |
 | `query_executor.py` | MySQL 事务多语句、有界连接池、`sql_contains_write` / `sql_has_persistent_write` |
 | `render.py` | **全站 UI 单一来源**（`build_*`/图标辅助/页壳）；CSS/JS 大常量已外移到 `ui_assets.py`（B9-1），`render._X` 名字仍可用 |
@@ -66,7 +66,7 @@
 | `/report`（无 id） | **报表中心**：搜索 + 最近查看 + 左分类树 + 右报表卡片 |
 | `/report?id=` | 报表详情：五页签（数据/规则/接口/调试/备注）；数据页独立快筛行、多结果集 segment、分页恒显；规则双卡、调试磁贴、备注卡片；列设置/排序抽屉、导出对话框、缓存状态行、护栏横幅 |
 | `/report/preview` | POST 预览未保存 SQL |
-| `/export?id=N` | CSV/JSON/ZIP 导出（详情页导出对话框发起） |
+| `/export?id=N` | CSV/JSON/ZIP 导出 + 剪贴板 `target=table` / `target=text`（详情页导出对话框发起） |
 | `/config` | 概览仪表盘：统计磁贴、快捷入口、系统状态/导入演示数据（DEBUG）、站点标识独立行、首部署引导 |
 | `/config/pools*` | 连接池**独立列表页** + 表单（含「关联报表」＝渲染层按 pool_id 分组，不改 DB；测试连接/复制/移动/破坏半径披露） |
 | `/config/users*` | 用户**独立列表页** + 表单（users 表无 role 字段，按平权管理员实义渲染；会话清理/禁删自身） |

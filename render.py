@@ -2045,6 +2045,262 @@ def build_controls_bar_html(report_id, page_size, sorts, filters,
 </div>"""
 
 
+EXPORT_CLIPBOARD_JS = r"""
+/* ---- 导出对话框 · 剪贴板出口（2026-10-29） ----
+   必须放在 footer 胶水（本文件由 report._FOOTER_GLUE 引入），不能塞进 <main> 里的
+   弹窗 HTML：无刷新换页是 innerHTML 替换，<main> 内脚本要靠 _reinitAfterSwap 重建
+   才执行，页面级行为统一由 initReportPage() → initExportClipboard() 注册（幂等）。 */
+var __exportClipboardBound = false;
+
+function exportChecked(form, name) {
+  var el = form.querySelector('input[name="' + name + '"]:checked');
+  return el ? el.value : null;
+}
+
+function setExportGroupDisabled(fsId, on) {
+  var fs = document.getElementById(fsId);
+  if (!fs) return;
+  var els = fs.querySelectorAll('input');
+  for (var i = 0; i < els.length; i++) { els[i].disabled = !!on; }
+}
+
+/* 让弹窗选项与当前「输出到」一致：选表格时格式/字符集/ZIP 无意义，
+   选剪贴板时字符集无意义，选原文时两个 Excel 开关无意义。 */
+function syncExportOptions() {
+  var form = document.getElementById('export-modal-form');
+  if (!form) return;
+  var target = exportChecked(form, 'target') || 'file';
+  var fmt = exportChecked(form, 'format') || 'csv';
+  var isJson = (fmt === 'json');
+  var markerFs = document.getElementById('export-marker-fs');
+  if (markerFs) markerFs.style.display = (target === 'table') ? '' : 'none';
+  setExportGroupDisabled('export-format-fs', target === 'table');
+  setExportGroupDisabled('export-charset-fs', (target !== 'file') || isJson);
+  setExportGroupDisabled('export-smart-fs', !isJson || target === 'table');
+  setExportGroupDisabled('export-excel-fs', target === 'text');
+  var hint = document.getElementById('export-target-hint');
+  if (hint) {
+    hint.textContent = (target === 'file')
+      ? '导出为文件，行为与现在完全一致。'
+      : (target === 'table'
+        ? '制表符分隔，粘进 Excel / WPS 直接成表；数字裸输出可求和，格内换行保留在格内。'
+        : '与下载到的文件同内容，只去掉 BOM 与截断尾注；剪贴板是 Unicode 文本，不做字符集转换。');
+  }
+  var jsonHint = document.getElementById('export-charset-json-hint');
+  if (jsonHint) jsonHint.style.display = (target === 'file' && isJson) ? 'block' : 'none';
+  var btn = document.getElementById('export-submit-btn');
+  if (btn) btn.textContent = (target === 'file') ? '导出' : '复制到剪贴板';
+}
+
+function exportNotice(msg, isError) {
+  var box = document.getElementById('export-clip-notice');
+  if (!box) return null;
+  box.style.display = '';
+  box.style.borderColor = isError ? '#fecaca' : '#fde68a';
+  box.style.background = isError ? '#fef2f2' : '#fffbeb';
+  box.style.color = isError ? '#991b1b' : '#92400e';
+  box.textContent = msg;
+  return box;
+}
+
+function hideExportNotice() {
+  var box = document.getElementById('export-clip-notice');
+  if (box) { box.style.display = 'none'; box.textContent = ''; }
+}
+
+/* 纯文本兜底：execCommand 需在用户手势窗口内执行，故只在点击/按钮回调里同步调用 */
+function execCopyText(text) {
+  var ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', 'readonly');
+  ta.style.position = 'fixed';
+  ta.style.top = '0';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  try { ta.setSelectionRange(0, text.length); } catch (e) {}
+  var ok = false;
+  try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+  document.body.removeChild(ta);
+  return ok;
+}
+
+function writePlainText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text)
+      .then(function () { return 'clipboard'; })
+      .catch(function () { return execCopyText(text) ? 'execCommand' : null; });
+  }
+  return Promise.resolve(execCopyText(text) ? 'execCommand' : null);
+}
+
+/* HTML 表格：选中离屏节点后 execCommand 复制，浏览器会同时写入 text/html 与
+   text/plain 两种风味（Excel/WPS 取前者、记事本取后者）。 */
+function execCopyHtml(html) {
+  var holder = document.createElement('div');
+  holder.style.position = 'fixed';
+  holder.style.top = '0';
+  holder.style.left = '-9999px';
+  holder.innerHTML = html;
+  document.body.appendChild(holder);
+  var range = document.createRange();
+  range.selectNodeContents(holder);
+  var sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  var ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  sel.removeAllRanges();
+  document.body.removeChild(holder);
+  return ok;
+}
+
+function writeHtmlTable(html, plain) {
+  if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+    try {
+      var item = new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob([plain || ''], { type: 'text/plain' })
+      });
+      return navigator.clipboard.write([item])
+        .then(function () { return 'clipboard'; })
+        .catch(function () { return execCopyHtml(html) ? 'execCommand' : null; });
+    } catch (e) { /* 落到 execCommand */ }
+  }
+  return Promise.resolve(execCopyHtml(html) ? 'execCommand' : null);
+}
+
+function buildExportQuery(form) {
+  var fd = new FormData(form);
+  var parts = [];
+  fd.forEach(function (v, k) {
+    parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(v));
+  });
+  return parts.join('&');
+}
+
+function fetchExportPayload(form) {
+  var url = '/export?' + buildExportQuery(form);
+  return fetch(url, { credentials: 'same-origin' }).then(function (resp) {
+    var ctype = (resp.headers.get('Content-Type') || '').toLowerCase();
+    var chars = parseInt(resp.headers.get('X-Export-Chars') || '0', 10) || 0;
+    var rows = parseInt(resp.headers.get('X-Export-Rows') || '0', 10) || 0;
+    var cols = parseInt(resp.headers.get('X-Export-Cols') || '0', 10) || 0;
+    var truncated = !!resp.headers.get('X-Export-Truncated');
+    return resp.text().then(function (body) {
+      if (!resp.ok) {
+        var msg = body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+        throw new Error(msg || ('HTTP ' + resp.status));
+      }
+      var kind = (ctype.indexOf('text/html') === 0) ? 'html' : 'text';
+      return { kind: kind, body: body, plain: (kind === 'text' ? body : ''),
+               chars: chars || body.length, rows: rows, cols: cols,
+               truncated: truncated };
+    });
+  });
+}
+
+function exportSuccessMessage(p) {
+  var msg = '已复制';
+  if (p.rows) msg += ' ' + p.rows + ' 行 × ' + p.cols + ' 列';
+  if (p.chars) msg += '（' + p.chars + ' 字符）';
+  msg += '，可直接粘贴进 Excel / WPS。';
+  if (p.truncated) msg += ' 结果已按 max_rows 截断，剪贴板只含截断后的内容。';
+  if (p.chars >= 8 * 1024 * 1024) {
+    msg += ' 内容较大，部分浏览器/系统可能写入不全，建议改用「下载文件」。';
+  } else if (p.chars >= 1024 * 1024) {
+    msg += ' 内容较大，写入可能较慢，粘贴后请核对行数。';
+  }
+  return msg;
+}
+
+function exportFinish(p) {
+  hideExportNotice();
+  if (typeof closePanel === 'function') closePanel('modal-export');
+  if (typeof showFlashWarn === 'function') showFlashWarn(exportSuccessMessage(p));
+}
+
+function exportFailWithFallback(payload) {
+  var box = exportNotice('浏览器当前不允许自动写入剪贴板。', true);
+  if (!box) return;
+  var btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn btn-sm btn-primary';
+  btn.style.marginLeft = '10px';
+  btn.textContent = '再点一次完成复制';
+  btn.onclick = function () {
+    var ok = payload.kind === 'html'
+      ? execCopyHtml(payload.body)
+      : execCopyText(payload.body);
+    if (ok) {
+      hideExportNotice();
+      if (typeof closePanel === 'function') closePanel('modal-export');
+      if (typeof showFlashWarn === 'function') showFlashWarn('已复制，可直接粘贴进 Excel / WPS。');
+    } else {
+      exportNotice('复制失败，请改用「下载文件」。', true);
+    }
+  };
+  box.appendChild(btn);
+}
+
+function verifyExportCopy(p, text) {
+  if (!(navigator.clipboard && navigator.clipboard.readText)) return Promise.resolve(false);
+  return navigator.clipboard.readText().then(function (got) {
+    if (got !== text) {
+      exportNotice('已写入，但回读长度不一致（预期 ' + text.length + ' 字符，实际 ' +
+                   got.length + ' 字符），内容可能被系统截断，建议改用「下载文件」。', true);
+      return true;
+    }
+    return false;
+  }).catch(function () { return false; });
+}
+
+function copyExportToClipboard(form) {
+  hideExportNotice();
+  exportNotice('正在获取结果…', false);
+  fetchExportPayload(form).then(function (p) {
+    if (p.kind === 'html') {
+      return writeHtmlTable(p.body, '').then(function (how) {
+        if (!how) { exportFailWithFallback(p); return; }
+        exportFinish(p);
+      });
+    }
+    return writePlainText(p.body).then(function (how) {
+      if (!how) { exportFailWithFallback(p); return; }
+      verifyExportCopy(p, p.body).then(function (warned) { if (!warned) exportFinish(p); });
+    });
+  }).catch(function (err) {
+    exportNotice('导出失败：' + ((err && err.message) ? err.message : err), true);
+  });
+}
+
+function onExportSubmit(e) {
+  var form = e.target;
+  if (!form || form.id !== 'export-modal-form') return;
+  var target = exportChecked(form, 'target') || 'file';
+  if (target === 'file') return;      // 下载文件走浏览器原生提交
+  e.preventDefault();
+  copyExportToClipboard(form);
+}
+
+function onExportChange(e) {
+  var el = e.target;
+  if (!el || !el.name) return;
+  if (el.name === 'target' || el.name === 'format') syncExportOptions();
+}
+
+/* 幂等：首次调用绑事件，之后每次换页/首屏只重跑联动同步 */
+function initExportClipboard() {
+  if (!__exportClipboardBound) {
+    __exportClipboardBound = true;
+    document.addEventListener('submit', onExportSubmit, true);
+    document.addEventListener('change', onExportChange, true);
+  }
+  syncExportOptions();
+}
+"""
+
+
 def build_export_modal_html(report_id, sorts, filters, cols_param,
                             display_columns, active_index,
                             result_param='', nested_filter=None) -> str:
@@ -2074,7 +2330,25 @@ def build_export_modal_html(report_id, sorts, filters, cols_param,
     <p>导出当前筛选、排序与列设置的完整结果集（不分页）。</p>
     <form method="get" action="/export" id="export-modal-form">
       {hiddens}
-      <fieldset class="fs">
+      <fieldset class="fs" id="export-target-fs">
+        <legend>输出到</legend>
+        <div class="check-group">
+          <label class="check"><input type="radio" name="target" value="file" checked id="export-target-file"> 下载文件（当前方式）</label>
+          <label class="check"><input type="radio" name="target" value="table" id="export-target-table"> 复制到剪贴板，粘贴进 Excel / WPS 表格</label>
+          <label class="check"><input type="radio" name="target" value="text" id="export-target-text"> 复制到剪贴板，原文（贴文档 / 聊天 / 工单）</label>
+        </div>
+        <div class="field-hint" id="export-target-hint">导出为文件，行为与现在完全一致。</div>
+      </fieldset>
+      <fieldset class="fs" id="export-marker-fs" style="display:none">
+        <legend>文本标记（仅「粘贴进表格」生效）</legend>
+        <div class="check-group">
+          <label class="check"><input type="radio" name="marker" value="quote" checked> 撇号 <code>'000123</code>（默认，最轻、不产生公式）</label>
+          <label class="check"><input type="radio" name="marker" value="formula"> 公式外壳 <code>="000123"</code>（不露字符，但格子是公式）</label>
+          <label class="check"><input type="radio" name="marker" value="html"> HTML 表格（备用，部分环境粘贴后失效）</label>
+        </div>
+        <div class="field-hint">撇号最轻，但粘进 Excel/WPS 后撇号可能显示出来；介意「脏字符」就选公式外壳。</div>
+      </fieldset>
+      <fieldset class="fs" id="export-format-fs">
         <legend>格式</legend>
         <div class="check-group">
           <label class="check"><input type="radio" name="format" value="csv" checked id="export-format-csv"> CSV（UTF-8 BOM）</label>
@@ -2085,7 +2359,7 @@ def build_export_modal_html(report_id, sorts, filters, cols_param,
           <option value="csv">CSV</option><option value="json">JSON</option>
         </select>
       </fieldset>
-      <fieldset class="fs">
+      <fieldset class="fs" id="export-charset-fs">
         <legend>字符集</legend>
         <div class="check-group">
           <label class="check"><input type="radio" name="charset" value="gbk" checked> GBK（Excel 中文版推荐）</label>
@@ -2095,7 +2369,7 @@ def build_export_modal_html(report_id, sorts, filters, cols_param,
           JSON 固定 UTF-8（RFC 8259，与 API 响应一致），此选项对 JSON 不生效。
         </div>
       </fieldset>
-      <fieldset class="fs">
+      <fieldset class="fs" id="export-smart-fs">
         <legend>智能去引号（仅 JSON）</legend>
         <div id="export-smart-panel">
           <input type="hidden" name="smart_quotes" id="export-smart-quotes-input" value="0">
@@ -2114,78 +2388,23 @@ def build_export_modal_html(report_id, sorts, filters, cols_param,
         <legend>列范围</legend>
         <label class="check"><input type="checkbox" name="use_custom_cols" value="1" {"checked" if cols_param else ""}> 应用自定义字段</label>
       </fieldset>
-      <fieldset class="fs">
-        <legend>CSV 公式中和</legend>
-        <label class="check"><input type="checkbox" name="sanitize_formula" value="1"> 中和公式引导符（= + - @ 开头的单元格加 ' 前缀，仅 CSV）</label>
-        <div class="field-hint">默认关闭。开启后 Excel/WPS 打开导出的 CSV 时不再把这些单元格当公式执行。</div>
+      <fieldset class="fs" id="export-excel-fs">
+        <legend>Excel 友好</legend>
+        <div class="check-group">
+          <label class="check"><input type="checkbox" name="sanitize_formula" value="1"> 中和公式引导符（<code>= + - @</code> 开头的单元格加标记，纯数字不受影响）</label>
+          <label class="check"><input type="checkbox" name="text_guard" value="1"> 长编号 / 前导零按文本保留（<code>000123</code>、18 位订单号不被 Excel 转成数字）</label>
+        </div>
+        <div class="field-hint">只影响「下载的文件」与「粘贴进表格」；「原文」模式按原样输出。</div>
       </fieldset>
+      <div class="flash-warn" id="export-clip-notice" style="display:none"></div>
     </form>
   </div>
   <div class="modal-foot">
     <button type="button" class="btn btn-secondary" onclick="closePanel('modal-export')">取消</button>
-    <button type="submit" form="export-modal-form" class="btn btn-primary">导出</button>
+    <button type="submit" form="export-modal-form" class="btn btn-primary" id="export-submit-btn">导出</button>
   </div>
 </div>
-<script>
-(function () {{
-  function syncRadio() {{
-    var sel = document.getElementById('export-format-select');
-    if (!sel) return;
-    sel.value = (document.getElementById('export-format-json')||{{}}).checked ? 'json' : 'csv';
-    if (typeof updateExportSmartState === 'function') updateExportSmartState();
-    if (typeof updateExportCharsetState === 'function') updateExportCharsetState();
-  }}
-  var rj = document.getElementById('export-format-json');
-  var rc = document.getElementById('export-format-csv');
-  if (rj) rj.addEventListener('change', syncRadio);
-  if (rc) rc.addEventListener('change', syncRadio);
-  function updateExportSmartFlags() {{
-    var input = document.getElementById('export-smart-quotes-input');
-    if (!input) return;
-    var flags = 0;
-    var cbs = document.querySelectorAll('#export-smart-panel .smart-quote-cb');
-    cbs.forEach(function(cb) {{
-      if (cb.checked) flags |= parseInt(cb.value, 10) || 0;
-    }});
-    input.value = flags;
-  }}
-  function updateExportCharsetState() {{
-    var sel = document.getElementById('export-format-select');
-    if (!sel) return;
-    var isJson = sel.value === 'json';
-    var radios = document.querySelectorAll('input[name="charset"]');
-    radios.forEach(function(r) {{
-      r.disabled = isJson;
-      if (isJson) r.checked = (r.value === 'utf8');
-    }});
-    var hint = document.getElementById('export-charset-json-hint');
-    if (hint) hint.style.display = isJson ? 'block' : 'none';
-  }}
-  function updateExportSmartState() {{
-    var sel = document.getElementById('export-format-select');
-    if (!sel) return;
-    var isCsv = sel.value === 'csv';
-    var cbs = document.querySelectorAll('#export-smart-panel .smart-quote-cb');
-    cbs.forEach(function(cb) {{
-      cb.disabled = isCsv;
-      if (isCsv) cb.checked = false;
-    }});
-    if (isCsv) updateExportSmartFlags();
-    var hint = document.getElementById('export-smart-csv-hint');
-    if (hint) hint.style.display = isCsv ? 'inline' : 'none';
-  }}
-  window.updateExportSmartFlags = updateExportSmartFlags;
-  window.updateExportSmartState = updateExportSmartState;
-  document.querySelectorAll('#export-smart-panel .smart-quote-cb').forEach(function(cb) {{
-    cb.addEventListener('change', updateExportSmartFlags);
-  }});
-  window.updateExportCharsetState = updateExportCharsetState;
-  onReady(function() {{
-    updateExportSmartState();
-    updateExportCharsetState();
-  }});
-}})();
-</script>"""
+"""
 
 
 def build_field_settings_panel_html(all_columns, display_columns) -> str:

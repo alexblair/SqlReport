@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>复制到剪贴板 · 粘贴效果验证页</title>
+<style>
+  :root { --line:#e2e8f0; --bg:#f8fafc; --ink:#0f172a; --ink2:#475569; --ink3:#64748b;
+          --pri:#2563eb; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 22px 16px 72px; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  h2 { font-size: 15px; margin: 26px 0 10px; }
+  p.sub { color: var(--ink3); font-size: 13px; margin: 0 0 4px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-top:12px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .env { display:flex; gap:18px; flex-wrap:wrap; font-size:12.5px; color:var(--ink2); }
+  .env b { color: var(--ink); font-weight:600; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg button { border:0; background:#fff; padding:7px 14px; font-size:13px; cursor:pointer; color:var(--ink2); }
+  .seg button.on { background:var(--pri); color:#fff; }
+  label.sw { display:inline-flex; gap:6px; align-items:center; font-size:13px; color:var(--ink2); cursor:pointer; }
+  button.big { border:0; border-radius:9px; background:var(--pri); color:#fff; font-size:15px;
+               font-weight:600; padding:11px 26px; cursor:pointer; }
+  button.ghost { border:1px solid var(--line); background:#fff; color:var(--ink2);
+                 border-radius:8px; padding:7px 14px; font-size:13px; cursor:pointer; }
+  .result { margin-top:12px; padding:9px 12px; border-radius:8px; font-size:13.5px; display:none; }
+  .result.ok { display:block; background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46; }
+  .result.bad { display:block; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; }
+  .result.warn { display:block; background:#fffbeb; border:1px solid #fde68a; color:#92400e; }
+  pre.raw { margin:8px 0 0; padding:12px; background:#0f172a; color:#e2e8f0; border-radius:8px;
+            font:12px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            white-space:pre-wrap; word-break:break-all; max-height:280px; overflow:auto; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; background:#fff; }
+  th, td { border:1px solid var(--line); padding:6px 9px; text-align:left; vertical-align:top; }
+  th { background:var(--bg); font-weight:600; white-space:nowrap; }
+  td.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .hint { font-size:12.5px; color:var(--ink3); margin-top:8px; }
+  .pill { display:inline-block; font-size:11px; padding:1px 7px; border-radius:10px; background:#eef2ff; color:#3730a3; }
+  .pill.warn { background:#fef3c7; color:#92400e; }
+  .kbd { border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 5px; font-size:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>复制到剪贴板 · 粘贴效果验证页</h1>
+  <p class="sub">文本由「与设计文档同一套序列化规则」预先生成，页面只负责写剪贴板。粘进 Excel / WPS 的 A1 后，对照第 3 节逐列看。</p>
+
+  <div class="card">
+    <div class="env">
+      <span>页面地址：<b id="envOrigin"></b></span>
+      <span>安全上下文：<b id="envSecure"></b></span>
+      <span>navigator.clipboard：<b id="envAsync"></b></span>
+      <span>execCommand：<b id="envExec"></b></span>
+      <span>正文字符数：<b id="envLen"></b></span>
+    </div>
+  </div>
+
+  <h2>1 选形态与开关，然后复制</h2>
+  <div class="card">
+    <div class="row" style="gap:18px">
+      <div class="seg" id="segMode">
+        <button data-mode="table" class="on">粘贴进表格（TSV）</button>
+        <button data-mode="csv">原文（CSV）</button>
+      </div>
+      <span id="markerWrap">
+        <span class="hint" style="margin:0">文本化标记：</span>
+        <span class="seg" id="segMarker">
+          <button data-marker="sq" class="on">撇号 '000123（默认）</button>
+          <button data-marker="eq">公式外壳 ="000123"</button>
+          <button data-marker="html">HTML 表格（实测粘贴后失效）</button>
+        </span>
+      </span>
+    </div>
+    <div class="row" style="gap:18px;margin-top:12px">
+      <label class="sw"><input type="checkbox" id="cbGuard" checked> 长编号 / 前导零按文本保留</label>
+      <label class="sw"><input type="checkbox" id="cbNeutral" checked> 中和公式引导符（纯数字豁免）</label>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button class="big" id="btnCopy">复制到剪贴板</button>
+      <button class="ghost" id="btnRead">读回剪贴板并比对</button>
+      <span class="hint" style="margin:0">点在 A1 上直接 <span class="kbd">Ctrl+V</span>，别进单元格编辑态再粘</span>
+    </div>
+    <div class="result" id="result"></div>
+    <div class="hint" id="modeHint"></div>
+  </div>
+
+  <h2>2 原始文本（TAB 用 → 标出，也可手动全选复制做对照）</h2>
+  <div class="card">
+    <div class="row"><button class="ghost" id="btnSelectAll">选中全部原始文本</button>
+      <span class="hint" style="margin:0">选中后 <span class="kbd">Ctrl+C</span>，等同于「复制」按钮走 execCommand 兜底的效果</span></div>
+    <pre class="raw" id="raw"></pre>
+    <pre class="raw" id="clipRaw" hidden></pre>
+  </div>
+
+  <h2>3 粘进 Excel / WPS 后应看到什么</h2>
+  <div class="card">
+    <table>
+      <tr><th>列</th><th>原始值</th><th>期望在表格里看到</th><th>为什么</th></tr>
+            <tr><td class="mono">订单号</td><td class="mono">000123</td><td>000123（左对齐）</td><td>文本化：前导零保留</td></tr>
+      <tr><td class="mono">短编号</td><td class="mono">01</td><td>01</td><td>文本化</td></tr>
+      <tr><td class="mono">全零</td><td class="mono">000</td><td>000</td><td>文本化</td></tr>
+      <tr><td class="mono">身份证18</td><td class="mono">110101199003071234</td><td>110101199003071234（18 位完整）</td><td>文本化：>15 位不转必丢位</td></tr>
+      <tr><td class="mono">卡号16</td><td class="mono">6222021234567890</td><td>6222021234567890</td><td>文本化：16 位</td></tr>
+      <tr><td class="mono">15位临界</td><td class="mono">123456789012345</td><td>123456789012345</td><td>不转，仍是数字（Excel 精度 15 位内）</td></tr>
+      <tr><td class="mono">前导零+长</td><td class="mono">0001234567890123456</td><td>0001234567890123456</td><td>文本化：前导零 + 19 位</td></tr>
+      <tr><td class="mono">千分位文本</td><td class="mono">12,345.67</td><td>12,345.67 在一格内</td><td>含逗号不能被当分隔符</td></tr>
+      <tr><td class="mono">金额数值</td><td class="mono">1234.56</td><td>1234.56（可求和）</td><td>裸输出</td></tr>
+      <tr><td class="mono">整数</td><td class="mono">42</td><td>42</td><td>裸输出</td></tr>
+      <tr><td class="mono">负数</td><td class="mono">-5</td><td>-5（右对齐、可求和）</td><td>纯数字豁免，不再被中和成文本</td></tr>
+      <tr><td class="mono">极小浮点</td><td class="mono">0.0000000001</td><td>0.0000000001</td><td>不能被转成 1E-10</td></tr>
+      <tr><td class="mono">含逗号文本</td><td class="mono">Smith, John</td><td>Smith, John 在一格内</td><td>引号 / 分隔符规则</td></tr>
+      <tr><td class="mono">含引号文本</td><td class="mono">他说"你好"</td><td>他说"你好"</td><td>双引号转义</td></tr>
+      <tr><td class="mono">含制表符</td><td class="mono">A&lt;TAB&gt;B</td><td>格内 TAB 已换成空格（Excel/WPS 会吞掉 TAB）</td></tr>
+      <tr><td class="mono">含换行</td><td class="mono">第一行&lt;换行&gt;第二行</td><td>一格内两行</td><td>引号包裹，格内 LF</td></tr>
+      <tr><td class="mono">公式注入</td><td class="mono">=cmd|' /C calc'!A0</td><td>以 ' 开头，不执行</td><td>中和（真危险的那类）</td></tr>
+      <tr><td class="mono">加号开头</td><td class="mono">+86 13800138000</td><td>'+86 138… 文本</td><td>非纯数字 → 中和</td></tr>
+      <tr><td class="mono">空值</td><td class="mono">(NULL)</td><td>空单元格</td><td>format_cell(NULL) = 空串</td></tr>
+      <tr><td class="mono">中文emoji</td><td class="mono">测试😀</td><td>测试😀</td><td>UTF-8 直通</td></tr>
+    </table>
+    <div class="hint">
+      <span class="pill">已定</span> 格内 TAB 会被 Excel/WPS 吞掉，已换成空格；撇号与 HTML 两种标记均已实测否决，当前只用「公式外壳」。仍需你确认的只有一件事：<b>公式外壳在 Excel 与 WPS 上是否都不露字符、都保住前导零与长编号</b>。
+    </div>
+  </div>
+
+  <h2>4 这页能验什么、不能验什么</h2>
+  <div class="card">
+    <table>
+      <tr><th>能验</th><th>不能验</th></tr>
+      <tr>
+        <td>① 粘贴后列是否对齐、是不是一行一行各占一格；<br>② 前导零 / 长编号 / 千分位 / 格内换行是否如期；<br>③ 公式引导符是否被中和、负数是否还能求和；<br>④ 当前访问方式下浏览器到底能不能写剪贴板（<code>file://</code>、<code>https</code>、<code>http://IP</code> 三种结论不同）。</td>
+        <td>① <b>fetch 全量导出超时导致自动写入失败</b>那条路径（这页文本是本地生成的，没有请求耗时）；<br>② 几十万行时的写入耗时与容量上限（这页只有 60 格）；<br>③ 真实数据库里的 NULL / Decimal 边界（这里用等价样本模拟）。</td>
+      </tr>
+    </table>
+    <div class="hint">想看 HTTP 直连下的降级行为：把本文件放进任意 HTTP 静态目录（或 <code>python -m http.server</code>），用 <code>http://IP:端口/…</code> 打开，页面会显示 <code>navigator.clipboard = 不可用</code> 并自动走 execCommand。</div>
+  </div>
+</div>
+
+<script>
+var PAYLOADS = {"csv|1|1|sq": "\"订单号\",\"短编号\",\"全零\",\"身份证18\",\"卡号16\",\"15位临界\",\"前导零+长\",\"千分位文本\",\"金额数值\",\"整数\",\"负数\",\"极小浮点\",\"含逗号文本\",\"含引号文本\",\"含制表符\",\"含换行\",\"公式注入\",\"加号开头\",\"空值\",\"中文emoji\"\n\"=\"\"000123\"\"\",\"=\"\"01\"\"\",\"=\"\"000\"\"\",\"=\"\"110101199003071234\"\"\",\"=\"\"6222021234567890\"\"\",\"123456789012345\",\"=\"\"0001234567890123456\"\"\",\"12,345.67\",\"1234.56\",\"42\",\"-5\",\"0.0000000001\",\"Smith, John\",\"他说\"\"你好\"\"\",\"A\tB\",\"第一行\n第二行\",\"'=cmd|' /C calc'!A0\",\"'+86 13800138000\",\"\",\"测试😀\"\n\"=\"\"000001\"\"\",\"=\"\"07\"\"\",\"0\",\"11010119900307123X\",\"=\"\"0000123456789012\"\"\",\"999999999999999\",\"=\"\"000000000000000001\"\"\",\"1,234,567.89\",\"0.1\",\"0\",\"-0.5\",\"0.0000000001\",\"a,b,c\",\"双引号\"\"\"\"测试\",\"左\t右\",\"两行\n文本\",\"'=1+1\",\"+123\",\"\",\"纯中文\"\n\"=\"\"001230\"\"\",\"12\",\"=\"\"00\"\"\",\"11010119900307\",\"622202123456789\",\"12345678901234\",\"=\"\"0000000000000001\"\"\",\"12,345\",\"100\",\"7\",\"-100\",\"0.0000001\",\"最后一列逗号,\",\"他说\"\"再见\"\"\",\"X\tY\tZ\",\"换行\n在\n中间\",\"'@SUM(A1:A2)\",\"'=HYPERLINK(\"\"http://x\"\")\",\"\",\"混合 abc 123\"", "table|1|1|sq": "订单号\t短编号\t全零\t身份证18\t卡号16\t15位临界\t前导零+长\t千分位文本\t金额数值\t整数\t负数\t极小浮点\t含逗号文本\t含引号文本\t含制表符\t含换行\t公式注入\t加号开头\t空值\t中文emoji\r\n'000123\t'01\t'000\t'110101199003071234\t'6222021234567890\t123456789012345\t'0001234567890123456\t12,345.67\t1234.56\t42\t-5\t0.0000000001\tSmith, John\t\"他说\"\"你好\"\"\"\tA B\t\"第一行\n第二行\"\t'=cmd|' /C calc'!A0\t'+86 13800138000\t'\t测试😀\r\n'000001\t'07\t0\t11010119900307123X\t'0000123456789012\t999999999999999\t'000000000000000001\t1,234,567.89\t0.1\t0\t-0.5\t0.0000000001\ta,b,c\t\"双引号\"\"\"\"测试\"\t左 右\t\"两行\n文本\"\t'=1+1\t+123\t'\t纯中文\r\n'001230\t12\t'00\t11010119900307\t622202123456789\t12345678901234\t'0000000000000001\t12,345\t100\t7\t-100\t0.0000001\t最后一列逗号,\t\"他说\"\"再见\"\"\"\tX Y Z\t\"换行\n在\n中间\"\t'@SUM(A1:A2)\t\"'=HYPERLINK(\"\"http://x\"\")\"\t'\t混合 abc 123", "table|1|1|eq": "订单号\t短编号\t全零\t身份证18\t卡号16\t15位临界\t前导零+长\t千分位文本\t金额数值\t整数\t负数\t极小浮点\t含逗号文本\t含引号文本\t含制表符\t含换行\t公式注入\t加号开头\t空值\t中文emoji\r\n\"=\"\"000123\"\"\"\t\"=\"\"01\"\"\"\t\"=\"\"000\"\"\"\t\"=\"\"110101199003071234\"\"\"\t\"=\"\"6222021234567890\"\"\"\t123456789012345\t\"=\"\"0001234567890123456\"\"\"\t12,345.67\t1234.56\t42\t-5\t0.0000000001\tSmith, John\t\"他说\"\"你好\"\"\"\tA B\t\"第一行\n第二行\"\t\"=\"\"=cmd|' /C calc'!A0\"\"\"\t\"=\"\"+86 13800138000\"\"\"\t\"=\"\"\"\"\"\t测试😀\r\n\"=\"\"000001\"\"\"\t\"=\"\"07\"\"\"\t0\t11010119900307123X\t\"=\"\"0000123456789012\"\"\"\t999999999999999\t\"=\"\"000000000000000001\"\"\"\t1,234,567.89\t0.1\t0\t-0.5\t0.0000000001\ta,b,c\t\"双引号\"\"\"\"测试\"\t左 右\t\"两行\n文本\"\t\"=\"\"=1+1\"\"\"\t+123\t\"=\"\"\"\"\"\t纯中文\r\n\"=\"\"001230\"\"\"\t12\t\"=\"\"00\"\"\"\t11010119900307\t622202123456789\t12345678901234\t\"=\"\"0000000000000001\"\"\"\t12,345\t100\t7\t-100\t0.0000001\t最后一列逗号,\t\"他说\"\"再见\"\"\"\tX Y Z\t\"换行\n在\n中间\"\t\"=\"\"@SUM(A1:A2)\"\"\"\t\"=\"\"=HYPERLINK(\"\"\"\"http://x\"\"\"\")\"\"\"\t\"=\"\"\"\"\"\t混合 abc 123", "csv|1|0|sq": "\"订单号\",\"短编号\",\"全零\",\"身份证18\",\"卡号16\",\"15位临界\",\"前导零+长\",\"千分位文本\",\"金额数值\",\"整数\",\"负数\",\"极小浮点\",\"含逗号文本\",\"含引号文本\",\"含制表符\",\"含换行\",\"公式注入\",\"加号开头\",\"空值\",\"中文emoji\"\n\"=\"\"000123\"\"\",\"=\"\"01\"\"\",\"=\"\"000\"\"\",\"=\"\"110101199003071234\"\"\",\"=\"\"6222021234567890\"\"\",\"123456789012345\",\"=\"\"0001234567890123456\"\"\",\"12,345.67\",\"1234.56\",\"42\",\"-5\",\"0.0000000001\",\"Smith, John\",\"他说\"\"你好\"\"\",\"A\tB\",\"第一行\n第二行\",\"=cmd|' /C calc'!A0\",\"+86 13800138000\",\"\",\"测试😀\"\n\"=\"\"000001\"\"\",\"=\"\"07\"\"\",\"0\",\"11010119900307123X\",\"=\"\"0000123456789012\"\"\",\"999999999999999\",\"=\"\"000000000000000001\"\"\",\"1,234,567.89\",\"0.1\",\"0\",\"-0.5\",\"0.0000000001\",\"a,b,c\",\"双引号\"\"\"\"测试\",\"左\t右\",\"两行\n文本\",\"=1+1\",\"+123\",\"\",\"纯中文\"\n\"=\"\"001230\"\"\",\"12\",\"=\"\"00\"\"\",\"11010119900307\",\"622202123456789\",\"12345678901234\",\"=\"\"0000000000000001\"\"\",\"12,345\",\"100\",\"7\",\"-100\",\"0.0000001\",\"最后一列逗号,\",\"他说\"\"再见\"\"\",\"X\tY\tZ\",\"换行\n在\n中间\",\"@SUM(A1:A2)\",\"=HYPERLINK(\"\"http://x\"\")\",\"\",\"混合 abc 123\"", "table|1|0|sq": "订单号\t短编号\t全零\t身份证18\t卡号16\t15位临界\t前导零+长\t千分位文本\t金额数值\t整数\t负数\t极小浮点\t含逗号文本\t含引号文本\t含制表符\t含换行\t公式注入\t加号开头\t空值\t中文emoji\r\n'000123\t'01\t'000\t'110101199003071234\t'6222021234567890\t123456789012345\t'0001234567890123456\t12,345.67\t1234.56\t42\t-5\t0.0000000001\tSmith, John\t\"他说\"\"你好\"\"\"\tA B\t\"第一行\n第二行\"\t=cmd|' /C calc'!A0\t+86 13800138000\t\t测试😀\r\n'000001\t'07\t0\t11010119900307123X\t'0000123456789012\t999999999999999\t'000000000000000001\t1,234,567.89\t0.1\t0\t-0.5\t0.0000000001\ta,b,c\t\"双引号\"\"\"\"测试\"\t左 右\t\"两行\n文本\"\t=1+1\t+123\t\t纯中文\r\n'001230\t12\t'00\t11010119900307\t622202123456789\t12345678901234\t'0000000000000001\t12,345\t100\t7\t-100\t0.0000001\t最后一列逗号,\t\"他说\"\"再见\"\"\"\tX Y Z\t\"换行\n在\n中间\"\t@SUM(A1:A2)\t\"=HYPERLINK(\"\"http://x\"\")\"\t\t混合 abc 123", "table|1|0|eq": "订单号\t短编号\t全零\t身份证18\t卡号16\t15位临界\t前导零+长\t千分位文本\t金额数值\t整数\t负数\t极小浮点\t含逗号文本\t含引号文本\t含制表符\t含换行\t公式注入\t加号开头\t空值\t中文emoji\r\n\"=\"\"000123\"\"\"\t\"=\"\"01\"\"\"\t\"=\"\"000\"\"\"\t\"=\"\"110101199003071234\"\"\"\t\"=\"\"6222021234567890\"\"\"\t123456789012345\t\"=\"\"0001234567890123456\"\"\"\t12,345.67\t1234.56\t42\t-5\t0.0000000001\tSmith, John\t\"他说\"\"你好\"\"\"\tA B\t\"第一行\n第二行\"\t=cmd|' /C calc'!A0\t+86 13800138000\t\t测试😀\r\n\"=\"\"000001\"\"\"\t\"=\"\"07\"\"\"\t0\t11010119900307123X\t\"=\"\"0000123456789012\"\"\"\t999999999999999\t\"=\"\"000000000000000001\"\"\"\t1,234,567.89\t0.1\t0\t-0.5\t0.0000000001\ta,b,c\t\"双引号\"\"\"\"测试\"\t左 右\t\"两行\n文本\"\t=1+1\t+123\t\t纯中文\r\n\"=\"\"001230\"\"\"\t12\t\"=\"\"00\"\"\"\t11010119900307\t622202123456789\t12345678901234\t\"=\"\"0000000000000001\"\"\"\t12,345\t100\t7\t-100\t0.0000001\t最后一列逗号,\t\"他说\"\"再见\"\"\"\tX Y Z\t\"换行\n在\n中间\"\t@SUM(A1:A2)\t\"=HYPERLINK(\"\"http://x\"\")\"\t\t混合 abc 123", "csv|0|1|sq": "\"订单号\",\"短编号\",\"全零\",\"身份证18\",\"卡号16\",\"15位临界\",\"前导零+长\",\"千分位文本\",\"金额数值\",\"整数\",\"负数\",\"极小浮点\",\"含逗号文本\",\"含引号文本\",\"含制表符\",\"含换行\",\"公式注入\",\"加号开头\",\"空值\",\"中文emoji\"\n\"000123\",\"01\",\"000\",\"110101199003071234\",\"6222021234567890\",\"123456789012345\",\"0001234567890123456\",\"12,345.67\",\"1234.56\",\"42\",\"-5\",\"0.0000000001\",\"Smith, John\",\"他说\"\"你好\"\"\",\"A\tB\",\"第一行\n第二行\",\"'=cmd|' /C calc'!A0\",\"'+86 13800138000\",\"\",\"测试😀\"\n\"000001\",\"07\",\"0\",\"11010119900307123X\",\"0000123456789012\",\"999999999999999\",\"000000000000000001\",\"1,234,567.89\",\"0.1\",\"0\",\"-0.5\",\"0.0000000001\",\"a,b,c\",\"双引号\"\"\"\"测试\",\"左\t右\",\"两行\n文本\",\"'=1+1\",\"+123\",\"\",\"纯中文\"\n\"001230\",\"12\",\"00\",\"11010119900307\",\"622202123456789\",\"12345678901234\",\"0000000000000001\",\"12,345\",\"100\",\"7\",\"-100\",\"0.0000001\",\"最后一列逗号,\",\"他说\"\"再见\"\"\",\"X\tY\tZ\",\"换行\n在\n中间\",\"'@SUM(A1:A2)\",\"'=HYPERLINK(\"\"http://x\"\")\",\"\",\"混合 abc 123\"", "table|0|1|sq": "订单号\t短编号\t全零\t身份证18\t卡号16\t15位临界\t前导零+长\t千分位文本\t金额数值\t整数\t负数\t极小浮点\t含逗号文本\t含引号文本\t含制表符\t含换行\t公式注入\t加号开头\t空值\t中文emoji\r\n000123\t01\t000\t110101199003071234\t6222021234567890\t123456789012345\t0001234567890123456\t12,345.67\t1234.56\t42\t-5\t0.0000000001\tSmith, John\t\"他说\"\"你好\"\"\"\tA B\t\"第一行\n第二行\"\t'=cmd|' /C calc'!A0\t'+86 13800138000\t'\t测试😀\r\n000001\t07\t0\t11010119900307123X\t0000123456789012\t999999999999999\t000000000000000001\t1,234,567.89\t0.1\t0\t-0.5\t0.0000000001\ta,b,c\t\"双引号\"\"\"\"测试\"\t左 右\t\"两行\n文本\"\t'=1+1\t+123\t'\t纯中文\r\n001230\t12\t00\t11010119900307\t622202123456789\t12345678901234\t0000000000000001\t12,345\t100\t7\t-100\t0.0000001\t最后一列逗号,\t\"他说\"\"再见\"\"\"\tX Y Z\t\"换行\n在\n中间\"\t'@SUM(A1:A2)\t\"'=HYPERLINK(\"\"http://x\"\")\"\t'\t混合 abc 123", "table|0|1|eq": "订单号\t短编号\t全零\t身份证18\t卡号16\t15位临界\t前导零+长\t千分位文本\t金额数值\t整数\t负数\t极小浮点\t含逗号文本\t含引号文本\t含制表符\t含换行\t公式注入\t加号开头\t空值\t中文emoji\r\n000123\t01\t000\t110101199003071234\t6222021234567890\t123456789012345\t0001234567890123456\t12,345.67\t1234.56\t42\t-5\t0.0000000001\tSmith, John\t\"他说\"\"你好\"\"\"\tA B\t\"第一行\n第二行\"\t\"=\"\"=cmd|' /C calc'!A0\"\"\"\t\"=\"\"+86 13800138000\"\"\"\t\"=\"\"\"\"\"\t测试😀\r\n000001\t07\t0\t11010119900307123X\t0000123456789012\t999999999999999\t000000000000000001\t1,234,567.89\t0.1\t0\t-0.5\t0.0000000001\ta,b,c\t\"双引号\"\"\"\"测试\"\t左 右\t\"两行\n文本\"\t\"=\"\"=1+1\"\"\"\t+123\t\"=\"\"\"\"\"\t纯中文\r\n001230\t12\t00\t11010119900307\t622202123456789\t12345678901234\t0000000000000001\t12,345\t100\t7\t-100\t0.0000001\t最后一列逗号,\t\"他说\"\"再见\"\"\"\tX Y Z\t\"换行\n在\n中间\"\t\"=\"\"@SUM(A1:A2)\"\"\"\t\"=\"\"=HYPERLINK(\"\"\"\"http://x\"\"\"\")\"\"\"\t\"=\"\"\"\"\"\t混合 abc 123", "csv|0|0|sq": "\"订单号\",\"短编号\",\"全零\",\"身份证18\",\"卡号16\",\"15位临界\",\"前导零+长\",\"千分位文本\",\"金额数值\",\"整数\",\"负数\",\"极小浮点\",\"含逗号文本\",\"含引号文本\",\"含制表符\",\"含换行\",\"公式注入\",\"加号开头\",\"空值\",\"中文emoji\"\n\"000123\",\"01\",\"000\",\"110101199003071234\",\"6222021234567890\",\"123456789012345\",\"0001234567890123456\",\"12,345.67\",\"1234.56\",\"42\",\"-5\",\"0.0000000001\",\"Smith, John\",\"他说\"\"你好\"\"\",\"A\tB\",\"第一行\n第二行\",\"=cmd|' /C calc'!A0\",\"+86 13800138000\",\"\",\"测试😀\"\n\"000001\",\"07\",\"0\",\"11010119900307123X\",\"0000123456789012\",\"999999999999999\",\"000000000000000001\",\"1,234,567.89\",\"0.1\",\"0\",\"-0.5\",\"0.0000000001\",\"a,b,c\",\"双引号\"\"\"\"测试\",\"左\t右\",\"两行\n文本\",\"=1+1\",\"+123\",\"\",\"纯中文\"\n\"001230\",\"12\",\"00\",\"11010119900307\",\"622202123456789\",\"12345678901234\",\"0000000000000001\",\"12,345\",\"100\",\"7\",\"-100\",\"0.0000001\",\"最后一列逗号,\",\"他说\"\"再见\"\"\",\"X\tY\tZ\",\"换行\n在\n中间\",\"@SUM(A1:A2)\",\"=HYPERLINK(\"\"http://x\"\")\",\"\",\"混合 abc 123\"", "table|0|0|sq": "订单号\t短编号\t全零\t身份证18\t卡号16\t15位临界\t前导零+长\t千分位文本\t金额数值\t整数\t负数\t极小浮点\t含逗号文本\t含引号文本\t含制表符\t含换行\t公式注入\t加号开头\t空值\t中文emoji\r\n000123\t01\t000\t110101199003071234\t6222021234567890\t123456789012345\t0001234567890123456\t12,345.67\t1234.56\t42\t-5\t0.0000000001\tSmith, John\t\"他说\"\"你好\"\"\"\tA B\t\"第一行\n第二行\"\t=cmd|' /C calc'!A0\t+86 13800138000\t\t测试😀\r\n000001\t07\t0\t11010119900307123X\t0000123456789012\t999999999999999\t000000000000000001\t1,234,567.89\t0.1\t0\t-0.5\t0.0000000001\ta,b,c\t\"双引号\"\"\"\"测试\"\t左 右\t\"两行\n文本\"\t=1+1\t+123\t\t纯中文\r\n001230\t12\t00\t11010119900307\t622202123456789\t12345678901234\t0000000000000001\t12,345\t100\t7\t-100\t0.0000001\t最后一列逗号,\t\"他说\"\"再见\"\"\"\tX Y Z\t\"换行\n在\n中间\"\t@SUM(A1:A2)\t\"=HYPERLINK(\"\"http://x\"\")\"\t\t混合 abc 123", "table|0|0|eq": "订单号\t短编号\t全零\t身份证18\t卡号16\t15位临界\t前导零+长\t千分位文本\t金额数值\t整数\t负数\t极小浮点\t含逗号文本\t含引号文本\t含制表符\t含换行\t公式注入\t加号开头\t空值\t中文emoji\r\n000123\t01\t000\t110101199003071234\t6222021234567890\t123456789012345\t0001234567890123456\t12,345.67\t1234.56\t42\t-5\t0.0000000001\tSmith, John\t\"他说\"\"你好\"\"\"\tA B\t\"第一行\n第二行\"\t=cmd|' /C calc'!A0\t+86 13800138000\t\t测试😀\r\n000001\t07\t0\t11010119900307123X\t0000123456789012\t999999999999999\t000000000000000001\t1,234,567.89\t0.1\t0\t-0.5\t0.0000000001\ta,b,c\t\"双引号\"\"\"\"测试\"\t左 右\t\"两行\n文本\"\t=1+1\t+123\t\t纯中文\r\n001230\t12\t00\t11010119900307\t622202123456789\t12345678901234\t0000000000000001\t12,345\t100\t7\t-100\t0.0000001\t最后一列逗号,\t\"他说\"\"再见\"\"\"\tX Y Z\t\"换行\n在\n中间\"\t@SUM(A1:A2)\t\"=HYPERLINK(\"\"http://x\"\")\"\t\t混合 abc 123"};
+var TABLE_DATA = {"header": ["订单号", "短编号", "全零", "身份证18", "卡号16", "15位临界", "前导零+长", "千分位文本", "金额数值", "整数", "负数", "极小浮点", "含逗号文本", "含引号文本", "含制表符", "含换行", "公式注入", "加号开头", "空值", "中文emoji"], "rows": [["000123", "01", "000", "110101199003071234", "6222021234567890", "123456789012345", "0001234567890123456", "12,345.67", "1234.56", "42", "-5", "0.0000000001", "Smith, John", "他说\"你好\"", "A\tB", "第一行\n第二行", "=cmd|' /C calc'!A0", "+86 13800138000", "", "测试😀"], ["000001", "07", "0", "11010119900307123X", "0000123456789012", "999999999999999", "000000000000000001", "1,234,567.89", "0.1", "0", "-0.5", "0.0000000001", "a,b,c", "双引号\"\"测试", "左\t右", "两行\n文本", "=1+1", "+123", "", "纯中文"], ["001230", "12", "00", "11010119900307", "622202123456789", "12345678901234", "0000000000000001", "12,345", "100", "7", "-100", "0.0000001", "最后一列逗号,", "他说\"再见\"", "X\tY\tZ", "换行\n在\n中间", "@SUM(A1:A2)", "=HYPERLINK(\"http://x\")", "", "混合 abc 123"]]};
+
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var state = { mode: 'table', marker: 'sq', guard: true, neutral: true, text: null };
+
+  function key() {
+    return state.mode + '|' + (state.guard ? 1 : 0) + '|' + (state.neutral ? 1 : 0) + '|' +
+      ((state.mode === 'csv' || state.marker === 'html') ? 'sq' : state.marker);
+  }
+
+  function env() {
+    var async = !!(navigator.clipboard && navigator.clipboard.writeText);
+    var exec = !!(document.queryCommandSupported && document.queryCommandSupported('copy'));
+    $('envOrigin').textContent = location.origin + location.pathname;
+    $('envSecure').textContent = window.isSecureContext ? '是' : '否（既不是 https 也不是 localhost）';
+    $('envAsync').textContent = async ? '可用' : '不可用 → 走 execCommand';
+    $('envExec').textContent = exec ? '可用' : '不可用';
+  }
+
+  function render() {
+    state.text = PAYLOADS[key()];
+    $('envLen').textContent = state.text.length + ' 字符 / 约 ' +
+      (encodeURIComponent(state.text).replace(/%[0-9A-F]{2}/g, 'x').length / 1048576).toFixed(2) + ' MB';
+    $('raw').textContent = state.text.replace(/\t/g, '\u2192\t').replace(/\r\n/g, '\u21b5\n');
+    $('markerWrap').style.display = state.mode === 'table' ? '' : 'none';
+    if (state.mode === 'csv') {
+      $('modeHint').textContent = '原文模式：CSV 全字段加双引号、LF 换行、无 BOM；文本化标记固定 ="..."（撇号在 CSV 里会原样显示）。';
+    } else if (state.marker === 'html') {
+      $('modeHint').textContent = 'HTML 模式：剪贴板同时带 text/html 与 text/plain 两种格式；要按文本保存的单元格用 mso-number-format 文本格式包住，不加任何前缀字符，Excel/WPS 会当纯文本。';
+    } else {
+      $('modeHint').textContent = '表格模式：TAB 分隔、CRLF 换行、数字裸输出、无 BOM、无截断注释；末行不带换行（否则 Excel 多一空行）。';
+    }
+  }
+
+  function flash(kind, msg) {
+    var el = $('result');
+    el.className = 'result ' + kind;
+    el.textContent = msg;
+  }
+
+  function escHtml(x) {
+    return x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function isNumLike(x) { return /^[+-]?\d+(\.\d+)?$/.test(x); }
+  function isGuard(x) {
+    if (!/^[+-]?\d+$/.test(x)) return false;
+    var d = (x.charAt(0) === '+' || x.charAt(0) === '-') ? x.slice(1) : x;
+    return (d.length > 1 && d.charAt(0) === '0') || d.length >= 16;
+  }
+  function isNeutral(x) { return /^[=+\-@]/.test(x) && !isNumLike(x); }
+
+  function buildHtml() {
+    var d = TABLE_DATA;
+    var out = ['<table border="0" cellspacing="0" cellpadding="2"><tr>'];
+    d.header.forEach(function (h) { out.push('<td><b>' + escHtml(h) + '</b></td>'); });
+    out.push('</tr>');
+    d.rows.forEach(function (row) {
+      out.push('<tr>');
+      row.forEach(function (v) {
+        var asText = (state.guard && isGuard(v)) || (state.neutral && isNeutral(v));
+        var body = escHtml(v).replace(/\n/g, '<br>');
+        out.push(asText ? '<td style="mso-number-format:\'\\@\'">' + body + '</td>'
+                        : '<td>' + body + '</td>');
+      });
+      out.push('</tr>');
+    });
+    out.push('</table>');
+    return out.join('');
+  }
+
+  function execCopyHtml(html) {
+    var holder = document.createElement('div');
+    holder.style.position = 'fixed';
+    holder.style.left = '-9999px';
+    holder.style.top = '0';
+    holder.innerHTML = html;
+    document.body.appendChild(holder);
+    var range = document.createRange();
+    range.selectNodeContents(holder);
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    sel.removeAllRanges();
+    document.body.removeChild(holder);
+    return ok ? 'execCommand(HTML)' : null;
+  }
+
+  function copyHtml() {
+    var html = buildHtml();
+    var plain = PAYLOADS[key()];
+    if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+      try {
+        var item = new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([plain], { type: 'text/plain' })
+        });
+        return navigator.clipboard.write([item])
+          .then(function () { return 'navigator.clipboard(HTML)'; })
+          .catch(function () { return execCopyHtml(html); });
+      } catch (e) { /* 落到 execCommand */ }
+    }
+    return Promise.resolve(execCopyHtml(html));
+  }
+
+  function execCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', 'readonly');
+    ta.style.position = 'fixed';
+    ta.style.top = '0';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    return ok ? 'execCommand' : null;
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text)
+        .then(function () { return 'navigator.clipboard'; })
+        .catch(function () { return execCopy(text); });
+    }
+    return Promise.resolve(execCopy(text));
+  }
+
+  function vis(s) {
+    return s.replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\t/g, '\\t');
+  }
+
+  function compare(expected, got, tag) {
+    if (expected !== null && got === expected) {
+      return { kind: 'ok', msg: tag + '逐字符一致（' + got.length + ' 字符）。' };
+    }
+    var i = 0, n = Math.min(expected === null ? 0 : expected.length, got.length);
+    while (expected !== null && i < n && expected.charAt(i) === got.charAt(i)) i++;
+    var prefix = expected !== null && got.length < expected.length && expected.slice(0, got.length) === got;
+    var msg = tag + '预期 ' + (expected === null ? '?' : expected.length) + ' 字符，实际 ' + got.length + ' 字符；';
+    if (expected === null) {
+      msg += '（HTML 模式下「预期」没有纯文本基准，只看实际内容）。';
+    } else if (prefix) {
+      msg += '实际内容正好是预期的**前缀**，即写入被截断。';
+    } else {
+      msg += '不是前缀，说明剪贴板里是**另一份内容**（可能不是这次复制写入的，或带 HTML 风味时读到的是浏览器生成的纯文本）。第 ' +
+             (i + 1) + ' 个字符起不同。';
+    }
+    msg += ' 预期处上下文：「' + (expected === null ? '' : vis(expected.slice(Math.max(0, i - 15), i + 15))) +
+           '」 实际处上下文：「' + vis(got.slice(Math.max(0, i - 15), i + 15)) + '」';
+    return { kind: prefix ? 'bad' : 'warn', msg: msg };
+  }
+
+  function dumpClip(got) {
+    var el = $('clipRaw');
+    el.hidden = false;
+    el.textContent = '【剪贴板实际内容 · ' + got.length + ' 字符 · 制表符→\u2192 回车→\u21b5】\n' +
+      vis(got).replace(/\\t/g, '\u2192\t').replace(/\\r\\n/g, '\u21b5\n');
+  }
+
+  $('btnCopy').onclick = function () {
+    var isHtml = (state.mode === 'table' && state.marker === 'html');
+    var expected = isHtml ? null : state.text;
+    var task = isHtml ? copyHtml() : copyText(state.text);
+    task.then(function (how) {
+      if (!how) {
+        flash('bad', '复制失败：浏览器不允许写入剪贴板。请用第 2 节的「选中全部原始文本」再 Ctrl+C。');
+        return;
+      }
+      if (!(navigator.clipboard && navigator.clipboard.readText)) {
+        flash('ok', '已通过 ' + how + ' 复制 ' + state.text.length + ' 字符（此环境不能回读，未校验）。切到 Excel/WPS 粘一下对照第 3 节。');
+        return;
+      }
+      navigator.clipboard.readText().then(function (got) {
+        var r = compare(expected, got, '已通过 ' + how + ' 写入，自动回读：');
+        flash(r.kind, r.msg);
+        dumpClip(got);
+      }).catch(function (e) {
+        flash('warn', '已通过 ' + how + ' 写入，但回读被拒绝（' + (e && e.name ? e.name : '未知') + '），无法校验。');
+      });
+    });
+  };
+
+  $('btnRead').onclick = function () {
+    if (!(navigator.clipboard && navigator.clipboard.readText)) {
+      flash('warn', '当前环境不能读剪贴板（非 https/localhost 或未授权），无法自动比对，请肉眼核对粘贴结果。');
+      return;
+    }
+    navigator.clipboard.readText().then(function (got) {
+      var expected = (state.mode === 'table' && state.marker === 'html') ? null : state.text;
+      var r = compare(expected, got, '手动回读：');
+      flash(r.kind, r.msg);
+      dumpClip(got);
+    }).catch(function (e) {
+      flash('warn', '读剪贴板失败：' + (e && e.name ? e.name : '未知') + '，请肉眼核对。');
+    });
+  };
+
+  $('btnSelectAll').onclick = function () {
+    var r = document.createRange();
+    r.selectNodeContents($('raw'));
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+  };
+
+  function segClick(id, attr, apply) {
+    $(id).addEventListener('click', function (e) {
+      var b = e.target.closest('button[' + attr + ']');
+      if (!b) return;
+      apply(b.getAttribute(attr));
+      Array.prototype.forEach.call(this.children, function (x) { x.classList.toggle('on', x === b); });
+      render();
+    });
+  }
+  segClick('segMode', 'data-mode', function (v) { state.mode = v; });
+  segClick('segMarker', 'data-marker', function (v) { state.marker = v; });
+  $('cbGuard').onchange = function () { state.guard = this.checked; render(); };
+  $('cbNeutral').onchange = function () { state.neutral = this.checked; render(); };
+
+  env();
+  render();
+})();
+</script>
+</body>
+</html>

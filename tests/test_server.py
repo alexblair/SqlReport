@@ -1051,3 +1051,68 @@ class TestMemoPreviewEndpoint(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class _FakeExportHandler:
+    """_handle_export 的最小桩：只记录状态码/头/体。"""
+
+    def __init__(self):
+        self.status = None
+        self.headers = []
+        self.body = b""
+
+    def send_response(self, code):
+        self.status = code
+
+    def send_header(self, key, value):
+        self.headers.append((key, value))
+
+    def end_headers(self):
+        pass
+
+    def _write_body(self, payload):
+        self.body += payload
+
+    def _send_html(self, code, body, extra_headers=None):
+        self.status = code
+        self.body = body.encode("utf-8")
+
+
+class TestExportErrorBranchByTarget(unittest.TestCase):
+    """剪贴板出口的错误分支回纯文本，文件出口仍回 HTML 错误页。
+
+    回归点：前端用 fetch 取 /export?target=table，若错误分支回 HTML 错误页，
+    用户看到的是「导出失败」整页被塞进提示条。
+    """
+
+    def setUp(self):
+        from tests.test_export import _make_conn
+        import report as report_mod
+        self.report = report_mod
+        self.conn = _make_conn()
+        db.add_pool(self.conn, "池", "h", 3306, "u", "p", "d")
+        db.add_report(self.conn, "只读报表", "UPDATE t SET a = 1", 20, 1)
+        self.conn.execute("UPDATE report_configs SET allow_write = 0 WHERE id = 1")
+        self.conn.commit()
+
+    def tearDown(self):
+        self.conn.close()
+
+    def _call(self, query):
+        handler = _FakeExportHandler()
+        srv.ReportHandler._handle_export(handler, "GET", "/export", query, self.conn)
+        return handler
+
+    def test_write_denied_clipboard_returns_plain_text(self):
+        handler = self._call("id=1&target=table")
+        self.assertEqual(handler.status, 403)
+        self.assertEqual(handler.body.decode("utf-8"),
+                         self.report.WRITE_DENIED_MESSAGE)
+        content_type = dict(handler.headers).get("Content-Type", "")
+        self.assertTrue(content_type.startswith("text/plain"),
+                        content_type)
+
+    def test_write_denied_file_keeps_html_error_page(self):
+        handler = self._call("id=1")
+        self.assertEqual(handler.status, 403)
+        self.assertIn("<html", handler.body.decode("utf-8").lower())
+

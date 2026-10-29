@@ -2128,3 +2128,176 @@ class TestExportTruncationMarker(BaseReportTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+# ===================================================================
+# 剪贴板出口（target=table|text）与文本标记（marker）
+# ===================================================================
+
+
+class TestClipboardExport(unittest.TestCase):
+    """target=table|text 的载荷形状、文本标记三选一、默认字节不变。"""
+
+    HEADER = ["订单号", "金额", "备注", "多行", "空值"]
+
+    def setUp(self):
+        self.conn = _make_conn()
+        report._query_cache.clear()
+        query_executor.clear_pools()
+        db.add_pool(self.conn, "池", "h", 3306, "u", "p", "d")
+        db.add_report(self.conn, "剪贴板报表", "SELECT * FROM t", 20, 1)
+        self.mock_pool = {"host": "h", "port": 3306, "user": "u",
+                          "password": "p", "database": "d"}
+
+    def tearDown(self):
+        self.conn.close()
+
+    def _rows(self):
+        return [("000123", 1234.56, "A\tB", "第一行\n第二行", None),
+                ("110101199003071234", -5, "=cmd|' /C calc'!A0", "x", "")]
+
+    def _export(self, qs):
+        with patch("db.create_mysql_connection") as mock_create:
+            cursor = MagicMock()
+            cursor.description = [(c,) for c in self.HEADER]
+            cursor.fetchall.return_value = self._rows()
+            conn = MagicMock()
+            conn.cursor.return_value = cursor
+            mock_create.return_value = conn
+            return export.handle_export(self.conn, "id=1&" + qs,
+                                        pool_override=self.mock_pool)
+
+    def _tsv_rows(self, body):
+        text = body.decode("utf-8")
+        return text, list(csv.reader(io.StringIO(text), delimiter="\t"))
+
+    def test_table_shape_tab_crlf_no_bom(self):
+        code, body, headers = self._export("target=table&charset=utf8")
+        self.assertEqual(code, 200)
+        text, rows = self._tsv_rows(body)
+        self.assertFalse(text.startswith("\ufeff"), "剪贴板不应带 BOM")
+        self.assertNotIn("\ufeff", text)
+        self.assertIn("\r\n", text)
+        self.assertFalse(text.endswith("\r\n"), "末行不应带换行（否则 Excel 多一空行）")
+        self.assertTrue(headers["Content-Type"].startswith("text/plain"))
+        self.assertNotIn("Content-Disposition", headers)
+        self.assertEqual(headers["X-Export-Rows"], "2")
+        self.assertEqual(headers["X-Export-Cols"], "5")
+        self.assertEqual(headers["X-Export-Chars"], str(len(text)))
+        self.assertEqual(rows[0], self.HEADER)
+        # 格内 TAB 换成空格：不能把表拆歪
+        self.assertEqual(rows[1][2], "A B")
+        # 格内换行保留（引号包裹）
+        self.assertEqual(rows[1][3], "第一行\n第二行")
+        # 数字裸输出（不是带引号的文本）
+        self.assertEqual(rows[1][1], "1234.56")
+
+    def test_table_guard_quote_default(self):
+        code, body, _ = self._export("target=table&text_guard=1")
+        self.assertEqual(code, 200)
+        _, rows = self._tsv_rows(body)
+        self.assertEqual(rows[1][0], "'000123")
+        self.assertEqual(rows[2][0], "'110101199003071234")
+
+    def test_table_guard_formula_marker(self):
+        code, body, _ = self._export("target=table&text_guard=1&marker=formula")
+        self.assertEqual(code, 200)
+        text, rows = self._tsv_rows(body)
+        self.assertEqual(rows[1][0], '="000123"')
+        # 含引号的单元格在 TSV 里会被二次引号包裹，Excel 解析后仍是 ="..."
+        self.assertIn('"=""000123"""', text)
+
+    def test_table_marker_html_returns_table_markup(self):
+        """HTML 模式直接回 <table> 片段，不再塞 JSON（2026-10-29 修）。"""
+        code, body, headers = self._export("target=table&text_guard=1&marker=html")
+        self.assertEqual(code, 200)
+        self.assertTrue(headers["Content-Type"].startswith("text/html"),
+                        headers["Content-Type"])
+        html = body.decode("utf-8")
+        self.assertTrue(html.startswith("<table"), html[:40])
+        self.assertIn("订单号", html)
+        # 文本化命中的单元格套 mso-number-format，且不加任何前缀字符
+        self.assertIn(r'''<td style="mso-number-format:'\@'">000123</td>''', html)
+        # 数值列保持裸单元格
+        self.assertIn("<td>1234.56</td>", html)
+        # 不能出现 JSON 信封（曾经的 bug：剪贴板里被塞进 JSON）
+        self.assertNotIn('"as_text"', html)
+        self.assertNotIn("<script", html.lower())
+
+    def test_table_marker_html_escapes_markup(self):
+        """单元格里的 < > & 必须转义，不然表格会被内容拆坏。"""
+        code, body, _ = self._export("target=table&marker=html")
+        self.assertEqual(code, 200)
+        html = body.decode("utf-8")
+        self.assertNotIn("<b>1234.56", html)
+
+    def test_guard_threshold(self):
+        """15 位以内不转，16 位起才转；前导零必转。"""
+        self.assertFalse(export.needs_text_guard("123456789012345"))
+        self.assertTrue(export.needs_text_guard("1234567890123456"))
+        self.assertTrue(export.needs_text_guard("000123"))
+        self.assertFalse(export.needs_text_guard("abc"))
+        self.assertFalse(export.needs_text_guard("1.5"))
+
+    def test_neutralize_leaves_negative_numbers(self):
+        code, body, _ = self._export("target=table&sanitize_formula=1")
+        self.assertEqual(code, 200)
+        _, rows = self._tsv_rows(body)
+        self.assertEqual(rows[2][1], "-5", "负数必须保持数值，否则 Excel 求和得 0")
+        self.assertEqual(rows[2][2], "'=cmd|' /C calc'!A0", "公式注入仍要中和")
+
+    def test_guard_skips_second_prefix(self):
+        """两个开关同开时，文本转化命中的格不再被中和加第二个标记。"""
+        code, body, _ = self._export(
+            "target=table&text_guard=1&sanitize_formula=1&marker=quote")
+        self.assertEqual(code, 200)
+        _, rows = self._tsv_rows(body)
+        self.assertEqual(rows[1][0], "'000123")
+        self.assertNotIn("''", body.decode("utf-8"))
+
+    def test_text_mode_matches_file_without_bom_and_note(self):
+        _, file_body, _ = self._export("charset=utf8")
+        code, text_body, headers = self._export("target=text&charset=utf8")
+        self.assertEqual(code, 200)
+        self.assertTrue(headers["Content-Type"].startswith("text/plain"))
+        file_text = file_body.decode("utf-8")
+        text_text = text_body.decode("utf-8")
+        self.assertTrue(file_text.startswith("\ufeff"))
+        self.assertEqual(text_text, file_text.lstrip("\ufeff"),
+                         "原文模式 = 文件内容去掉 BOM（无截断时不加尾注）")
+
+    def test_default_bytes_unchanged(self):
+        """不传新参数时，输出必须与改动前完全一致。"""
+        code, body, headers = self._export("charset=utf8")
+        self.assertEqual(code, 200)
+        self.assertEqual(headers["Content-Type"], "text/csv; charset=utf-8")
+        self.assertTrue(body.decode("utf-8").startswith('\ufeff"订单号"'))
+        self.assertIn("Content-Disposition", headers)
+
+    def test_text_mode_json_uses_smart_quotes(self):
+        """原文 + JSON 走智能去引号（smart_quote_flags 提前解析后不能再 NameError）。"""
+        code, body, headers = self._export("target=text&format=json&smart_quotes=1")
+        self.assertEqual(code, 200)
+        self.assertTrue(headers["Content-Type"].startswith("text/plain"))
+        payload = json.loads(body.decode("utf-8"))
+        self.assertIn("剪贴板报表", payload)
+
+    def test_table_mode_ignores_format_json(self):
+        """表格模式忽略 format=json，仍出 TSV。"""
+        code, body, _ = self._export("target=table&format=json")
+        self.assertEqual(code, 200)
+        text = body.decode("utf-8")
+        self.assertIn("\t", text)
+        self.assertNotIn("{", text)
+
+    def test_invalid_target_falls_back_to_file(self):
+        code, body, headers = self._export("target=weird&charset=utf8")
+        self.assertEqual(code, 200)
+        self.assertIn("Content-Disposition", headers)
+
+    def test_invalid_marker_falls_back_to_quote(self):
+        code, body, _ = self._export("target=table&text_guard=1&marker=weird")
+        self.assertEqual(code, 200)
+        _, rows = self._tsv_rows(body)
+        self.assertEqual(rows[1][0], "'000123")
+
+

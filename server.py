@@ -687,6 +687,16 @@ class ReportHandler(http.server.BaseHTTPRequestHandler):
         """
         code, body, headers = export_mod.handle_export(conn, query)
         if code != 200:
+            params = urllib.parse.parse_qs(query, keep_blank_values=True)
+            target = (params.get("target", ["file"])[0] or "file").strip().lower()
+            if target in ("table", "text"):
+                # 剪贴板出口由前端 fetch 发起：回纯文本文案，HTML 错误页会污染复制流程
+                text = body if isinstance(body, str) else str(body)
+                self.send_response(code)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.end_headers()
+                self._write_body(text.encode("utf-8"))
+                return
             self._send_html(code, _render_error_page(code, "导出失败"))
             return
 
