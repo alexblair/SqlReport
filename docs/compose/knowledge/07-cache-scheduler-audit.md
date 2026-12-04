@@ -54,8 +54,8 @@
 | `rotate/delete_audit_logs` | 轮转/条件删除 |
 | `get_recent_schedule_events` | 调度最近事件 |
 
-类型：`operation | web_access | api | scheduler`（见 02 卷）。  
-keyword 共用 `parse_filter_expr`。  
+类型：`operation | web_access | api | scheduler | cors`（见 02 卷）。其中 `cors` 为 CORS 拦截诊断日志，仅在 API 请求携带 `Origin` 且端点 CORS 策略未放行时记录（来源域名/IP/原因），通过请求不记录。  
+keyword 共用 `parse_filter_expr`（字段：`action OR entity_name OR http_path OR session_user`）。  
 路径：`app_config.audit_db.path` 默认 `audit.db`；`retention_days` 0=永久。  
 页面入口：`audit_page.handle_audit_request`（每次先轮转；POST clean；GET export=csv / 分页）。
 

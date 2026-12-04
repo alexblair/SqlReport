@@ -10,7 +10,7 @@
 
 | # | 冲突点 | 来源 A（本项目既有） | 来源 B（全局/技能默认） | 裁决 |
 |---|--------|----------------------|--------------------------|------|
-| 1 | spec 路径 | `docs/compose/spec/`（历史 6 份 spec 所在） | `docs/superpowers/specs/`（brainstorming 技能与全局 AGENTS.md 默认） | **A 胜**：统一 `docs/compose/spec/`，`docs/superpowers/` 永不创建 |
+| 1 | spec 路径 | `docs/compose/spec/`（历史 6 份 spec 所在） | `docs/superpowers/specs/`（历史流程技能与当时全局默认路径） | **A 胜**：统一 `docs/compose/spec/`，`docs/superpowers/` 永不创建 |
 | 2 | plan 路径 | 历史无独立 plan 目录（过程稿约定「落盘于 `docs/compose/`」） | `docs/superpowers/plans/` | **新定**：`docs/compose/plan/`（与 spec 单复数一致） |
 | 3 | spec 状态头 | YAML frontmatter 与 `> 状态：` 行并存 | 全局 AGENTS.md「spec 状态头必写」格式 | **B 胜（仅新 spec）**：新 spec 必写全局状态头；历史 spec 不追溯 |
 | 4 | 开工查证入口 | `docs/compose/knowledge/INDEX.md`（模块/路由/共享语义） | 全局要求查 `docs/INDEX.md` 或 specs 列表 | **不建新索引**：查证 = `ls docs/compose/spec/` + 读状态头；`knowledge/INDEX.md` 职责不变 |
@@ -28,7 +28,7 @@
 | `docs/compose/knowledge/` | 与代码同步的现状事实（AGENTS.md #7 唯一知识库入口） | 活文档，随代码同任务内同步 | spec/plan 不承担现状同步；代码落地后的事实回写知识库 |
 | `docs/compose/reports/` | 交付报告（既有惯例，不动） | 交付即定稿 | — |
 
-- `docs/superpowers/` **永不创建**；brainstorming / writing-plans 技能的默认路径在本项目被项目 AGENTS.md 新节显式覆盖。
+- `docs/superpowers/` **永不创建**；历史流程技能（如 brainstorming / writing-plans）的默认路径在本项目被项目 AGENTS.md 新节显式覆盖。
 - `docs/compose/plan/` 为空时 git 不跟踪，随首个 plan 文件自然入库。
 
 ## 3. spec 格式规范（已确认 §2）

@@ -1063,7 +1063,8 @@ class TestCategoryTreeLocatesRightPane(unittest.TestCase):
         self.assertIsNotNone(m, '未找到分类定位函数（catTreeLocate*）')
         name = m.group(1)
         body = re.search(r'function ' + name + r'\s*\([^)]*\)\s*\{(.*?)\n\}', js, re.S).group(1)
-        self.assertIn('scrollIntoView', body, '定位函数未滚动到目标区块')
+        self.assertTrue('scrollTop' in body or 'scrollTo' in body,
+                        '定位函数未滚动到目标区块（右栏容器或整页）')
         self.assertIn('row-highlight', body, '定位函数未复用既有高亮类 .row-highlight')
         # 注册路径唯一：定位链路必须在 initPage 内可达（换页后重放）。
         # 注意：项目门禁 TestPageInitRegistration 要求 initPage 只调用 init* 前缀函数，
@@ -1086,7 +1087,8 @@ class TestCategoryTreeLocatesRightPane(unittest.TestCase):
         self.assertIsNotNone(m, '未找到树行定位函数')
         name = m.group(1)
         body = re.search(r'function ' + name + r'\s*\([^)]*\)\s*\{(.*?)\n\}', js, re.S).group(1)
-        self.assertIn('scrollIntoView', body, '树行定位函数未做滚动定位')
+        self.assertTrue('scrollTop' in body or 'scrollTo' in body,
+                        '树行定位函数未做滚动定位（右栏容器或整页）')
         self.assertIn('row-highlight', body, '树行定位函数未复用既有高亮 .row-highlight')
         # 行点击入口（toggleCatNode）必须委派给定位函数，不得再切 .kids 的 .on
         entry = re.search(r'function (toggleCatNode\w*)\s*\([^)]*\)\s*\{(.*?)\n\}',

@@ -36,12 +36,13 @@ hmac.compare_digest 逐个比
 
 Key 格式：`sk-` + `token_urlsafe(32)`。
 
-## CORS（`_build_cors_headers` :746）
+## CORS（`_build_cors_headers` / `_get_cors_denial_reason`）
 
 - `allowed_origins` **空 → 不设任何 CORS 头**（浏览器跨域被拦，≠允许全部）
 - 含 `*` → `Allow-Origin: *` + `_CORS_BASE`
 - 白名单：Origin 精确命中才回显；未命中 `{}`
 - `_CORS_BASE`：Methods GET,POST,OPTIONS；Headers Content-Type,Authorization；Max-Age 86400
+- 诊断审计：请求命中端点且携带 `Origin`、但 CORS 策略未放行时，`_log_cors_denied` 写入 `audit_logs.type=cors`（仅拦截；记录来源域名/IP/拦截原因及请求路径方法），用于排查跨域被拦截问题
 
 ## 查询与覆盖
 
@@ -94,10 +95,17 @@ GET xxx.json
 | `api_handler._log_api_call` | 仅 `logging.info` |
 | `server._log_api_call` | 审计库 `type=api`，`session_user=api_key:...|anonymous` |
 
+补充：`api_handler._log_cors_denied` 在 CORS 策略拦截时写审计库 `type=cors`（诊断用途，仅拦截不记通过）。
+
 ## 管理 UI
 
 - 报表编辑：端点表单 / Key 管理（**Key 区必须在主 form 外**）
 - 独立页 `/config/api-endpoints`（R2-D：page-head+新建按钮；列表 `div.api-row` 主行+`api-more` 展开区，收全量/静态 URL 与说明）
+  - 「+ 新建接口」旁的**关联报表下拉**决定进入哪张报表的新增表单（`localStorage.sr_new_api_report_id` 记忆上次选择），不再写死首张报表
+- 端点表单「关联报表」下拉（新增/编辑共用）：切换先 `confirm` 警示配置丢失，确认后仅 GET 重新载入（新增→目标报表 new，编辑→目标报表 edit），**未点「保存」/「保存并关闭」前不落库**
+  - 编辑态路径报表 ≠ 接口当前 `report_id` 即视为「切换待保存」：按新报表重置报表相关配置（`columns/filters/sorts/nested_filter/result_mode/result_index/json_template`），保留身份（id/name/url_path）与通用设置；切回原报表则恢复原配置
+  - 保存以表单 `report_id` 为准：`handle_api_endpoint_add` 直接按目标报表新建；`handle_api_endpoint_edit` 通过 `update_api_endpoint(report_id=…)` 迁移归属（`report_id` 属缓存影响字段，触发静态缓存失效）
+  - 切换未保存时「真实数据预览」按表单 `report_id` 执行（`original_report_id` 仅用于归属校验），同样不落库；Key 区仍按接口当前归属报表投递
 - 报表详情「接口」页签（R2-D 组2b）：`build_api_urls_section_html` **委托** `build_api_endpoints_list_html(return_to=…, desc_full=True, wrap_section=False)`，与列表页同一实现，toggle 回跳默认 `/report?id=N`
 - 存储 URL 一律 `/api/` 前缀（`_normalize_api_url_path`）
 

@@ -17,12 +17,18 @@ class TestAssetsByteIdentical(unittest.TestCase):
         # 2026-10-19 执行失败错误引导（flash-title/flash-hint/flash-actions/
         # flash-details）：_COMMON_CSS +763B。
         # 2026-10-20 备注正文自适应（`.md-body` 去掉 `max-width:78ch`）：+96B。
-        "_COMMON_CSS": ("9b99fc0d15e3cca6", 81844),
-        "_COMMON_JS": ("01e7e1c9b9fa09b7", 23884),
+        # 2026-12-04 嵌套条件「复制一行」新增 `.nf-copied` 高亮后按现行资产重算；
+        # 同时纳入 2026-10/11 UI v2 的历史变更（上次基线 2026-10-20 未再同步）。
+        # 2026-12-04 嵌套筛选「值怎么写」三层帮助：新增 .nf-valwrap/.nf-help-*
+        # 组件样式（+6120B），入口 ƒx / 浮层 / 抽屉 / 侧栏。
+        "_COMMON_CSS": ("2c7f78f9df80f315", 93207),
+        "_COMMON_JS": ("037672269432b13a", 37365),
         "_MD_CSS": ("c352588586b20dc3", 2492),
         "_SQL_HIGHLIGHT_JS": ("b747870a03686a41", 1343),
         "_SQL_FORMATTER_JS": ("b46730d48db26945", 3116),
-        "_API_TEMPLATE_JS": ("d59b15d3f972c38e", 7611),
+        "_API_TEMPLATE_JS": ("735008b18026d70f", 7888),
+        # 2026-11-16 API 关联报表切换：previewWithRealData 追加 report_id /
+        # original_report_id（切换未保存时按新报表预览），+277B。
         # 2026-10-12 转义契约批次（spec ai-safe-ui-contracts §3.4）：EXCL_EDITOR_JS 的
         # init() 里 hiddenBox().closest("form") 无存在性守卫，为 null 会抛错并终止该
         # init()；补 `if(!form)return;`（+21B）。_COMMON_CSS/_COMMON_JS 未动，
@@ -48,7 +54,7 @@ class TestAssetsByteIdentical(unittest.TestCase):
         import render
         self.assertEqual(
             render.content_hash8(render._COMMON_CSS + "\n;;;\n" + render._COMMON_JS),
-            "e99bdf99")
+            "5358d3ed")
 
     def test_ui_assets_exists_and_render_reexports(self):
         """外移后 render 必须继续导出这些名字（config/report 从 render 导入）。"""
@@ -120,7 +126,7 @@ class TestConfigNamespacePreserved(unittest.TestCase):
     # 已搬出的实体簇（config_pages.<name>）
     EXPECTED_CLUSTERS = {
         "branding": 3, "users": 8, "pools": 11, "categories": 9,
-        "scheduler": 9, "api_endpoints": 14, "reports": 16,
+        "scheduler": 9, "api_endpoints": 16, "reports": 16,
     }
 
     def _submodules(self):
@@ -160,7 +166,7 @@ class TestConfigNamespacePreserved(unittest.TestCase):
             self.assertEqual(len(defined), expected,
                              f"config_pages.{cluster} 函数数应为 {expected}，实际 {len(defined)}")
             total += len(defined)
-        self.assertEqual(total, 70, "搬迁函数总数应为 70（89 - 19 留在 config.py）")
+        self.assertEqual(total, 72, "搬迁函数总数应为 72（89 - 19 留在 config.py + 新增 2 个关联报表切换助手）")
 
     def test_moved_symbols_reexported_same_object(self):
         """搬出的函数必须仍以同名从 config 再导出，且是同一对象。"""

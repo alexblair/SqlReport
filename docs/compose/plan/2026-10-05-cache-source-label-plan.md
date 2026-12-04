@@ -1,7 +1,6 @@
 # 缓存徽标「取数来源」标注修正 实施计划
 
-> **给执行代理**：实施本计划时逐任务勾选（`- [ ]`）。可用 subagent-driven-development（每任务一实现者 + 一复核者）
-> 或 executing-plans（本会话内自行实施）。**禁止**创建 `docs/superpowers/`（AGENTS §3）。
+> **给执行代理**：按本仓库 `AGENTS.md` 与 `docs/compose/knowledge/09-agent-workflow.md` 逐任务实施并勾选（`- [ ]`）；可按需拆分子代理并复核，或在本会话内自行实施。**禁止**创建 `docs/superpowers/`（AGENTS §3）。
 > 状态: 已完成（2026-10-05 订正：原写「生效」不在 plan 合法状态值内，见 `2026-09-28-docs-spec-plan-conventions-design.md:61`；checkbox 未逐条回勾，完成判定以文末验收/复核记录为准）
 > 对应 spec: `docs/compose/spec/2026-10-05-cache-source-label-design.md`
 

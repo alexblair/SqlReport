@@ -2,7 +2,7 @@
 
 # 性能 / 健壮性 / 架构分批重构 实施计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **给执行代理**：按本仓库 `AGENTS.md` 与 `docs/compose/knowledge/09-agent-workflow.md` 逐任务实施（推荐按任务拆分子代理并复核），步骤用 checkbox（`- [ ]`）跟踪。
 
 **Goal:** 按 9 个批次修复全仓 37 项性能/健壮性/架构发现，全程保持可观测行为不变、全量测试绿。
 

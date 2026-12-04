@@ -4,7 +4,7 @@
 > 备注: 本文件 checkbox 从未逐条回勾；完成判定以 `git ls-files docs/` 非空且 `AGENTS.md` §3 约定节存在为准。
 
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **给执行代理**：按本仓库 `AGENTS.md` 与 `docs/compose/knowledge/09-agent-workflow.md` 逐任务实施（可按需拆分子代理并复核），步骤用 checkbox（`- [ ]`）跟踪。
 
 **Goal:** 落地本项目 spec/plan 存储与格式约定——放开 `docs/` 入库、AGENTS.md 新增约定节、存量文档一次性提交。
 

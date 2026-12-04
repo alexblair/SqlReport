@@ -674,7 +674,15 @@ def handle_request(conn, method: str, path: str, query: str,
             elif route["section"] == "reports":
                 return 200, render_report_form_page(conn), {}
             elif route["section"] == "categories":
-                return 200, render_category_form_page(conn), {}
+                default_parent = qs.get("parent_id", [None])[0]
+                if default_parent:
+                    # 预填父分类（从左树「新增子分类」进入）
+                    try:
+                        default_parent = str(int(default_parent))
+                    except (TypeError, ValueError):
+                        default_parent = None
+                return 200, render_category_form_page(
+                    conn, cat={"name": "", "parent_id": default_parent or ""} if default_parent else None), {}
         elif route["action"] == "edit" and route["id"]:
             if route["section"] == "pools":
                 return 200, render_pool_form_page(conn, route["id"]), {}
@@ -949,6 +957,8 @@ from config_pages.api_endpoints import (
     _endpoint_unique_error,
     _estimate_result_count,
     _parse_endpoint_form,
+    _reset_endpoint_for_report,
+    _target_report_id,
     _template_raw_for_format,
     _validate_json_template,
     handle_api_endpoint_add,

@@ -69,7 +69,7 @@ preview 路由 `conn=None`——config 不能假设总有连接。
 
 ## 审计
 
-四类 `audit_logs.type`：
+`audit_logs.type`：
 
 | type | 写入点 |
 |------|--------|
@@ -77,6 +77,7 @@ preview 路由 `conn=None`——config 不能假设总有连接。
 | `web_access` | `server._log_web_access`（已登录页面访问） |
 | `api` | `server._log_api_call` |
 | `scheduler` | `record_operation(log_type=scheduler)` |
+| `cors` | `api_handler._log_cors_denied`（API 请求存在 `Origin` 且 CORS 策略未放行时写入；仅拦截、不记录通过，含来源域名/IP/原因） |
 
 - 独立 `audit.db` WAL；`needs_db=False` 的 `/audit` 不用配置 conn  
 - 筛选键：`type|date_from|date_to|session_user|keyword`  

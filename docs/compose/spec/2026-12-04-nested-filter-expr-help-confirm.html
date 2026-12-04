@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>确认稿：嵌套筛选「值怎么写」帮助 · 三端</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --surface:#fff; --line:#e2e8f0; --line-strong:#cbd5e1;
+    --ink1:#0f172a; --ink2:#334155; --ink3:#64748b; --ink4:#94a3b8;
+    --accent:#4f46e5; --accent-soft:#eef2ff; --accent-line:#c7d2fe;
+    --ok:#166534; --warn:#b45309;
+    --r:8px; --sh:0 10px 30px rgba(15,23,42,.16);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink1)}
+  .wrap{max-width:1180px;margin:24px auto;padding:0 16px 56px}
+  .banner{background:var(--accent-soft);border:1px solid var(--accent-line);color:#312e81;padding:12px 14px;border-radius:10px;margin-bottom:16px}
+  .banner strong{display:block;margin-bottom:4px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+  h1{font-size:22px;margin:0 0 6px}
+  h2{font-size:16px;margin:0 0 10px}
+  h3{font-size:13px;margin:14px 0 6px;color:var(--ink2)}
+  .muted{color:var(--ink3);font-size:13px}
+  .small{font-size:12px;color:var(--ink3)}
+  .tag{display:inline-block;padding:1px 7px;border-radius:999px;background:var(--accent-soft);color:#3730a3;font-size:12px;margin-right:4px;border:1px solid var(--accent-line)}
+  .ok{color:var(--ok);font-weight:600}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px}
+
+  /* ---------------- 三端线框 ---------------- */
+  .wfs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  @media (max-width:900px){.wfs{grid-template-columns:1fr}}
+  .wf{border:1px solid var(--line);border-radius:10px;background:#fbfcfe;padding:10px;min-height:250px;position:relative;overflow:hidden}
+  .wf-cap{font-size:12px;font-weight:700;color:var(--ink2);margin-bottom:6px}
+  .wf-cap span{font-weight:400;color:var(--ink4)}
+  .wf-stage{border:1px dashed var(--line-strong);border-radius:8px;height:210px;position:relative;background:#fff}
+  .wf-row{position:absolute;left:8px;right:8px;top:8px;height:26px;border:1px solid var(--line-strong);border-radius:5px;font-size:9px;color:var(--ink3);display:flex;align-items:center;padding:0 5px;gap:4px;background:#fff}
+  .wf-row b{color:var(--accent);font-size:10px}
+  .wf-l1{position:absolute;border:1px solid var(--accent);background:#fbfbff;border-radius:6px;font-size:9px;line-height:1.45;color:#3730a3;padding:4px 5px;box-shadow:var(--sh)}
+  .wf-l2{position:absolute;border:1px solid var(--line-strong);background:#f8fafc;border-radius:6px;font-size:9px;line-height:1.45;color:var(--ink3);padding:4px 5px}
+  .wf-pc .wf-l1{left:10px;top:42px;width:118px;height:92px}
+  .wf-pc .wf-l2{right:0;top:0;width:54px;height:100%;border-radius:0;border-style:solid}
+  .wf-tab .wf-l1{left:8px;right:8px;bottom:0;height:86px;border-radius:8px 8px 0 0}
+  .wf-tab .wf-l2{left:24px;right:24px;top:52px;height:70px}
+  .wf-mob .wf-l1{left:0;right:0;bottom:0;height:56px;border-radius:6px 6px 0 0}
+  .wf-mob .wf-l2{left:0;right:0;top:0;height:100%;border-radius:0;border-style:solid;background:#f8fafc}
+  .wf-legend{font-size:10px;color:var(--ink4);margin-top:6px;line-height:1.5}
+
+  /* ---------------- 设备切换 ---------------- */
+  .devbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+  .devbar .sp{flex:1}
+  .devbtn{border:1px solid var(--line-strong);background:#fff;color:var(--ink2);border-radius:999px;padding:5px 14px;font-size:13px;cursor:pointer}
+  .devbtn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .stage{margin:0 auto;position:relative}
+  .stage[data-device="pc"]{max-width:100%}
+  .stage[data-device="tablet"]{max-width:780px}
+  .stage[data-device="mobile"]{max-width:390px}
+  .stage[data-device="tablet"] .nf-builder,
+  .stage[data-device="mobile"] .nf-builder{padding:10px}
+  .device-note{font-size:12px;color:var(--ink3);margin-bottom:10px}
+  .device-note b{color:var(--ink1)}
+
+  /* ---------------- 构建器（对齐 render.py 现有形态） ---------------- */
+  .nf-builder{border:1px solid var(--line);border-radius:8px;padding:12px;background:#f8fafc;position:relative}
+  .nf-builder-head{font-size:13px;color:var(--ink2);margin-bottom:8px}
+  .nf-group{margin:6px 0;padding:8px;border:1px dashed var(--line-strong);border-radius:6px;background:#fff}
+  .nf-group-head{display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
+  .nf-children{margin-left:14px}
+  .nf-leaf{display:flex;gap:6px;align-items:center;margin:6px 0;flex-wrap:wrap}
+  .nf-leaf select,.nf-group-head select,.nf-leaf input[type="text"]{padding:5px 7px;border:1px solid var(--line-strong);border-radius:4px;font-size:12px;background:#fff;color:var(--ink2)}
+  .nf-leaf .nf-vtype{min-width:84px}
+  .nf-valwrap{position:relative;flex:1;min-width:150px;display:flex}
+  .nf-valwrap input.nf-val{flex:1;min-width:0;width:100%}
+  .nf-example{font-size:11px;color:var(--ink4);white-space:nowrap}
+  .nf-rm{border:none;background:transparent;color:#b91c1c;cursor:pointer;font-size:13px;padding:2px 4px}
+  .nf-help-btn{width:24px;height:24px;border-radius:50%;border:1px solid var(--line-strong);background:#fff;color:var(--ink3);font-size:11px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;line-height:1}
+  .nf-help-btn:hover{border-color:var(--accent);color:var(--accent)}
+  .nf-help-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .stage[data-device="pc"] .nf-valwrap input.nf-val{padding-right:32px}
+  .stage[data-device="pc"] .nf-help-btn{position:absolute;right:3px;top:50%;transform:translateY(-50%)}
+  .stage[data-device="tablet"] .nf-help-btn,
+  .stage[data-device="mobile"] .nf-help-btn{width:40px;height:40px;flex:0 0 40px;font-size:12px;border-radius:6px}
+  .stage[data-device="tablet"] .nf-valwrap,
+  .stage[data-device="mobile"] .nf-valwrap{min-width:0;flex:1 1 100%}
+  .stage[data-device="mobile"] .nf-example{display:none}
+  .btn{border:1px solid var(--line-strong);background:#fff;color:var(--ink2);border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer}
+  .btn:hover{border-color:var(--ink4)}
+  .btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn-sm{padding:4px 8px;font-size:12px}
+  .btn-ghost{background:transparent;border-color:transparent;color:var(--ink3)}
+  .btn-ghost:hover{background:#e2e8f0}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .jsonbox{width:100%;min-height:220px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;border:1px solid var(--line-strong);border-radius:6px;padding:10px;background:#fff;color:var(--ink2)}
+
+  /* ---------------- L1：PC 浮层 ---------------- */
+  .help-pop{position:fixed;z-index:80;width:320px;max-height:min(60vh,420px);display:none;flex-direction:column;
+    background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:var(--sh);overflow:hidden;font-size:12px;line-height:1.6;color:var(--ink2)}
+  .help-pop.open{display:flex}
+  .help-head{display:flex;align-items:center;gap:6px;padding:9px 12px;border-bottom:1px solid var(--line-soft,#f1f5f9);background:#fff}
+  .help-head b{font-size:12px;color:var(--ink1);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .help-x{width:24px;height:24px;border:0;background:transparent;color:var(--ink3);cursor:pointer;border-radius:4px;font-size:14px;line-height:1}
+  .help-x:hover{background:#f1f5f9;color:var(--ink1)}
+  .help-scroll{overflow:auto;padding:10px 12px 4px;overscroll-behavior:contain}
+  .prev{padding:6px 8px;border-radius:6px;background:#f8fafc;border:1px solid var(--line);font-size:12px;margin-bottom:8px;word-break:break-all}
+  .prev.ok{background:#f0fdf4;border-color:#bbf7d0;color:var(--ok)}
+  .prev.bad{background:#fffbeb;border-color:#fde68a;color:var(--warn)}
+  .prev .arrow{color:var(--ink4)}
+  .chiprow{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+  .chip{border:1px solid var(--accent-line);background:#fff;color:#3730a3;border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .chip:hover{background:var(--accent-soft)}
+  .chip:active{transform:translateY(1px)}
+  .help-sec{border-top:1px solid #f1f5f9;padding:8px 0}
+  .help-sec:first-of-type{border-top:0;padding-top:0}
+  .help-sec summary{cursor:pointer;font-weight:600;color:var(--ink1);font-size:12px;list-style:none;display:flex;align-items:center;gap:4px}
+  .help-sec summary::-webkit-details-marker{display:none}
+  .help-sec summary:before{content:"▸";color:var(--ink4);font-size:10px;transition:transform .15s}
+  .help-sec[open] summary:before{transform:rotate(90deg)}
+  .help-sec p{margin:4px 0 6px;color:var(--ink3);font-size:11.5px}
+  .help-sec table{width:100%;border-collapse:collapse;font-size:11.5px}
+  .help-sec th{text-align:left;color:var(--ink3);font-weight:500;border-bottom:1px solid var(--line);padding:3px 4px;white-space:nowrap}
+  .help-sec td{padding:3px 4px;vertical-align:top;border-bottom:1px dashed #f1f5f9}
+  .help-sec td code{white-space:nowrap;font-size:11px}
+  .help-more{border-top:1px solid var(--line);padding:8px 12px;display:flex;justify-content:space-between;align-items:center;background:#fff}
+  .linkbtn{border:0;background:transparent;color:var(--accent);font-size:12px;cursor:pointer;padding:2px 0}
+  .linkbtn:hover{text-decoration:underline}
+
+  /* ---------------- L2：抽屉 / 弹窗 ---------------- */
+  .help-panel{position:fixed;top:0;right:0;bottom:0;width:420px;z-index:90;background:#fff;border-left:1px solid var(--line);box-shadow:-8px 0 30px rgba(15,23,42,.14);display:none;flex-direction:column}
+  .help-panel.open{display:flex}
+  .hp-head{display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--line)}
+  .hp-head h3{margin:0;font-size:15px;flex:1}
+  .hp-search{padding:10px 16px;border-bottom:1px solid #f1f5f9}
+  .hp-search input{width:100%;height:32px;padding:0 10px;border:1px solid var(--line-strong);border-radius:6px;font-size:13px}
+  .hp-body{overflow:auto;padding:8px 16px 16px;overscroll-behavior:contain}
+  .manual-sec{margin:10px 0 14px}
+  .manual-sec h4{font-size:12px;margin:0 0 4px;color:var(--ink1)}
+  .manual-sec .cat{font-size:10px;color:var(--ink4);font-weight:400;margin-left:6px}
+  .manual-sec p{margin:0 0 6px;font-size:12px;color:var(--ink3)}
+  .manual-sec table{width:100%;border-collapse:collapse;font-size:12px}
+  .manual-sec th{text-align:left;font-weight:500;color:var(--ink3);border-bottom:1px solid var(--line);padding:4px}
+  .manual-sec td{padding:4px;border-bottom:1px dashed #f1f5f9;vertical-align:top}
+  .manual-sec td code{white-space:nowrap;font-size:11px}
+  .ins{border:1px solid var(--accent-line);background:#fff;color:var(--accent);border-radius:5px;font-size:11px;padding:1px 7px;cursor:pointer;white-space:nowrap}
+  .ins:hover{background:var(--accent-soft)}
+  .hp-foot{border-top:1px solid var(--line);padding:10px 16px;display:flex;justify-content:flex-end;gap:8px}
+
+  /* ---------------- 确认稿内部等宽字体、滚动条 ---------------- */
+  .help-scroll::-webkit-scrollbar,.hp-body::-webkit-scrollbar{width:8px}
+  .help-scroll::-webkit-scrollbar-thumb,.hp-body::-webkit-scrollbar-thumb{background:#dbe2ea;border-radius:4px}
+
+  /* ---------------- 底部抽屉（平板/移动） ---------------- */
+  .help-backdrop{position:fixed;display:none;background:rgba(15,23,42,.28);z-index:85}
+  .help-backdrop.open{display:block}
+  .help-sheet{position:fixed;left:0;right:0;bottom:0;z-index:86;display:none;flex-direction:column;background:#fff;border-radius:16px 16px 0 0;
+    box-shadow:0 -16px 48px rgba(17,21,29,.24);overflow:hidden;padding-bottom:env(safe-area-inset-bottom,0px)}
+  .help-sheet.open{display:flex}
+  .help-sheet[data-size="md"]{max-height:60vh}
+  .help-sheet[data-size="lg"]{max-height:85vh}
+  .help-sheet-grip{width:36px;height:4px;border-radius:99px;background:#e2e8f0;margin:8px auto 0}
+  .help-current{display:flex;gap:6px;align-items:baseline;padding:6px 14px 8px;border-bottom:1px solid #f1f5f9;font-size:12px;color:var(--ink3);flex-wrap:wrap}
+  .help-current b{color:var(--ink1);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all}
+  .help-current .res{color:var(--ok)}
+  .help-sheet .help-scroll{flex:1;padding:10px 14px 6px}
+  .help-sheet .help-more{border-top:1px solid var(--line)}
+
+  /* ---------------- 文案清单表 ---------------- */
+  table.doc{width:100%;border-collapse:collapse;font-size:12px}
+  table.doc th,table.doc td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+  table.doc th{color:var(--ink3);font-weight:600;background:#f8fafc}
+  table.doc td:first-child{white-space:nowrap;color:var(--ink2)}
+  .kbd{display:inline-block;border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:11px;background:#fff;color:var(--ink2);font-family:ui-monospace,monospace}
+  .spec li{margin:3px 0}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media (max-width:900px){.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="banner">
+    <strong>交互确认稿（2026-12-04 已实施到生产）</strong>
+    把值输入框旁的「? = 一大片文档」改成三层：<b>就地示例</b> → <b>上下文浮层</b> → <b>完整语法</b>。
+    本稿已作为验收依据落地：入口 `ƒx`、L1 按操作符/值类型过滤并实时预览、L2 完整语法可搜索/填入。演示区保留，便于对照回归。
+  </div>
+
+  <div class="card">
+    <h1>嵌套筛选 · 值怎么写（表达式帮助）重做 · 三端确认稿</h1>
+    <div class="muted">
+      现状问题：一个「?」弹出 7 章 15 行表格（<code>filter_help.py:78-139</code>），没有高度上限、绝对定位在 flex 行内被视口裁切（<code>filter_help.py:182</code>），
+      且值类型为「字段」、操作符为「为空」时入口仍然出现（<code>render.py:1830</code> 无条件输出）。
+    </div>
+  </div>
+
+  <!-- ============ 1. 三端线框 ============ -->
+  <div class="card">
+    <h2>一、三端线框（承载方式）</h2>
+    <div class="wfs">
+      <div class="wf wf-pc">
+        <div class="wf-cap">PC <span>≥1024，鼠标</span></div>
+        <div class="wf-stage">
+          <div class="wf-row">列 <b>|</b> 包含 <b>|</b> 固定值 <b>|</b> 值 <b>[ƒx]</b></div>
+          <div class="wf-l1">L1 浮层 320×≤420<br>标题（跟随操作符）<br>实时解析预览<br>3 个示例 chip<br>▸ 更多写法<br>查看完整语法 →</div>
+          <div class="wf-l2">L2<br>右侧抽屉<br>420px</div>
+        </div>
+        <div class="wf-legend">锚定输入框，下方不够自动向上翻转；不遮挡正在填的字段。</div>
+      </div>
+      <div class="wf wf-tab">
+        <div class="wf-cap">平板 <span>768–1023 / 触屏</span></div>
+        <div class="wf-stage">
+          <div class="wf-row">列 <b>|</b> 包含 <b>|</b> 固定值 <b>|</b> 值 <b>[ƒx 40px]</b></div>
+          <div class="wf-l2">L2 居中弹窗（复用 .modal）</div>
+          <div class="wf-l1">L1 底部抽屉 ~60vh，内部滚动</div>
+        </div>
+        <div class="wf-legend">触控热区 ≥40px；软键盘弹出时抽屉随可视区收缩。</div>
+      </div>
+      <div class="wf wf-mob">
+        <div class="wf-cap">移动 <span>&lt;768 / 触屏</span></div>
+        <div class="wf-stage">
+          <div class="wf-row">列 <b>|</b> 包含 <b>|</b> 值 <b>[ƒx]</b></div>
+          <div class="wf-l2">L2 全高抽屉（复用 .cat-sheet）</div>
+          <div class="wf-l1">L1 底部抽屉 85vh + 顶部「当前值」回显</div>
+        </div>
+        <div class="wf-legend">抽屉顶部实时回显「当前值 → 解析结果」，避免插入后看不见输入框。</div>
+      </div>
+    </div>
+    <div class="small" style="margin-top:10px">
+      三端语义一致：<b>看语义 → 点示例填入 → 看解析结果</b>；差异只在承载（浮层 / 抽屉）。对应硬性 #25。
+    </div>
+  </div>
+
+  <!-- ============ 2. 可交互演示 ============ -->
+  <div class="card">
+    <h2>二、可交互演示</h2>
+    <div class="devbar">
+      <span class="muted">模拟设备：</span>
+      <button type="button" class="devbtn" data-dev="pc" aria-pressed="true" onclick="setDevice('pc')">PC</button>
+      <button type="button" class="devbtn" data-dev="tablet" aria-pressed="false" onclick="setDevice('tablet')">平板</button>
+      <button type="button" class="devbtn" data-dev="mobile" aria-pressed="false" onclick="setDevice('mobile')">移动</button>
+      <span class="sp"></span>
+      <span class="small">切换设备后，点任意行里的 <b>ƒx</b> 看承载差异</span>
+    </div>
+    <div class="device-note" id="deviceNote"></div>
+
+    <div class="stage" id="stage" data-device="pc">
+      <div class="nf-builder">
+        <div class="nf-builder-head">嵌套筛选条件构建器（AND/OR 组合，支持无限嵌套）</div>
+        <div id="nf-tree"></div>
+        <div class="row" style="margin-top:10px">
+          <button type="button" class="btn btn-primary" onclick="demoApply()">应用嵌套筛选</button>
+          <button type="button" class="btn" onclick="demoReset()">恢复示例</button>
+        </div>
+        <div class="small" style="margin-top:8px">
+          提示：把某一行「值类型」切成 <b>字段</b>，或把操作符切成 <b>为空</b>，该行的 <b>ƒx</b> 入口会自动消失（那里没有“值”可写）。
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:14px">
+      <div class="small" style="margin-bottom:4px">nested_filter JSON（实时，仅演示前端同步）：</div>
+      <textarea class="jsonbox" id="jsonOut" spellcheck="false" readonly></textarea>
+    </div>
+
+    <div class="two" style="margin-top:14px">
+      <div class="note" style="background:#f8fafc;border:1px solid var(--line);border-radius:8px;padding:10px 12px">
+        <strong>请依次点这几处：</strong>
+        <ol style="margin:6px 0 0 18px;padding:0;font-size:13px">
+          <li>第 1 行「包含 / 固定值」→ 点输入框里的 <b>ƒx</b>：浮层只讲“文本怎么写”，顶部有解析预览。</li>
+          <li>点 chip「张*」：直接填入输入框（覆盖原值），浮层不关，可连续换一个再点。</li>
+          <li>第 2 行点 <b>ƒx</b>（大于等于）：内容换成“数字/时间怎么写”，点 <code>date_sub(now(),30,'day')</code> 看预览变成具体日期。</li>
+          <li>把第 1 行值类型切成「字段」、或操作符切成「为空」：<b>ƒx 消失</b>。</li>
+          <li>点浮层底部「查看完整语法 →」：PC 右抽屉 / 平板弹窗 / 移动全高抽屉，可搜索、可填入。</li>
+        </ol>
+      </div>
+      <div class="note" style="background:#f8fafc;border:1px solid var(--line);border-radius:8px;padding:10px 12px">
+        <strong>已修掉的现状问题：</strong>
+        <ul style="margin:6px 0 0 18px;padding:0;font-size:13px">
+          <li>浮层有高度上限并在内部滚动，不再被视口裁切。</li>
+          <li>浮层挂到 <code>body</code>（fixed 定位），不再 <code>appendChild</code> 搬进 flex 行导致跳位。</li>
+          <li>内容按操作符 / 值类型收敛，不再一次铺 15 行。</li>
+          <li>入口只在真的需要填值时出现。</li>
+          <li>触控入口 40px，PC 与「复制一行」拉开距离。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 3. 文案清单 ============ -->
+  <div class="card">
+    <h2>三、文案清单（精确到字符串）</h2>
+    <table class="doc">
+      <tr><th>位置</th><th>文案</th><th>说明</th></tr>
+      <tr><td>入口图标（PC）</td><td><code>ƒx</code></td><td>放在输入框内右侧；<code>title</code> / <code>aria-label</code> =「值怎么写（表达式帮助）」</td></tr>
+      <tr><td>入口图标（触屏）</td><td><code>ƒx</code></td><td>独立 40×40 按钮，位于输入框右侧；不再用「?」避免与通配符 <code>?</code> 混淆</td></tr>
+      <tr><td>L1 标题 · 包含/不包含/等于</td><td>文本怎么写</td><td>标题 = 操作符中文 + 这半句，如「包含 · 文本怎么写」</td></tr>
+      <tr><td>L1 标题 · 大于/小于…</td><td>数字或时间怎么写</td><td>如「大于等于 · 数字或时间怎么写」</td></tr>
+      <tr><td>L1 标题 · 表达式</td><td>表达式 · 用列名计算</td><td>值类型 = 表达式时</td></tr>
+      <tr><td>L1 标题 · 字段</td><td>字段 · 和另一列比较</td><td>值类型 = 字段时（仅从「更多写法」进入，不常驻）</td></tr>
+      <tr><td>预览 · 空值</td><td>点下面的示例可直接填入</td><td>输入框为空时的占位提示</td></tr>
+      <tr><td>预览 · 解析成功</td><td>→ <code>2026-11-27</code></td><td>前面是用户原值，箭头后是解析结果，绿色</td></tr>
+      <tr><td>预览 · 非表达式（literal）</td><td>按字面文本匹配</td><td>灰色说明，不报错</td></tr>
+      <tr><td>预览 · 表达式写错</td><td>无法识别，将按原文比较</td><td>琥珀色提醒，不阻断输入</td></tr>
+      <tr><td>示例区标签</td><td>常用写法</td><td>chip 行上方小标签（可选，空间紧张时省略）</td></tr>
+      <tr><td>折叠区</td><td>更多写法</td><td>默认收起，只放当前操作符相关的 1–2 章</td></tr>
+      <tr><td>浮层页脚</td><td>查看完整语法 →</td><td>打开 L2</td></tr>
+      <tr><td>L2 标题</td><td>值怎么写（完整语法）</td><td>PC 抽屉 / 平板弹窗 / 移动抽屉共用</td></tr>
+      <tr><td>L2 搜索占位</td><td>搜「7 天前」「包含」「字段」</td><td>按标题、说明、示例值全文过滤</td></tr>
+      <tr><td>L2 每行操作</td><td>填入</td><td>覆盖发起帮助的那个输入框的当前值</td></tr>
+      <tr><td>抽屉 · 当前值</td><td>当前值</td><td>移动端顶部回显行标签</td></tr>
+      <tr><td>关闭按钮</td><td><code>aria-label="关闭帮助"</code></td><td>视觉为 ✕</td></tr>
+      <tr><td>无值条件</td><td>此条件无需填写值</td><td>仅输入框占位；该行不显示 ƒx</td></tr>
+    </table>
+  </div>
+
+  <!-- ============ 4. 交互规格 ============ -->
+  <div class="card">
+    <h2>四、交互规格（实施时逐条对照）</h2>
+    <div class="two">
+      <div>
+        <h3>打开 / 定位</h3>
+        <ul class="spec" style="padding-left:18px;margin:0;font-size:13px">
+          <li>PC：浮层宽 320px，<code>max-height:min(60vh,420px)</code>，内部滚动；下方空间不足则向上翻转，左右夹取视口 12px。</li>
+          <li>浮层挂 <code>body</code> + <code>position:fixed</code>，滚动/缩放时重算位置，不搬动 DOM。</li>
+          <li>平板/移动：底部抽屉（平板 60vh、移动 85vh），带遮罩；触屏不使用绝对定位浮层。</li>
+          <li>同一时刻只有一个帮助实例；打开新行先关旧行，焦点跟随新触发按钮。</li>
+        </ul>
+        <h3>关闭 / 焦点</h3>
+        <ul class="spec" style="padding-left:18px;margin:0;font-size:13px">
+          <li>关闭：<span class="kbd">Esc</span>、点遮罩/外部、✕、再次点 ƒx。</li>
+          <li><span class="kbd">Esc</span> 关闭后焦点回到触发按钮；抽屉打开时焦点进入抽屉并循环（focus trap）。</li>
+          <li><code>aria-expanded</code> 随开合切换；浮层 <code>role="dialog"</code>，抽屉 <code>aria-modal="true"</code>。</li>
+        </ul>
+      </div>
+      <div>
+        <h3>插入 / 预览</h3>
+        <ul class="spec" style="padding-left:18px;margin:0;font-size:13px">
+          <li>填入锚点 = 发起帮助的那个输入框；示例 chip 一键覆盖当前值，手动输入仍按光标正常编辑；填入后触发 <code>input</code> 并同步 JSON。</li>
+          <li>填入后浮层/抽屉保持打开，预览行即时更新，可连续换一个再点。</li>
+          <li>解析预览覆盖：<code>now() today() yesterday() tomorrow() date('YYYY-MM-DD') date_add(...) date_sub(...)</code>，与后端 <code>resolve_expression</code> 同语义。</li>
+          <li>日期只在打开/输入时求值，不跨天缓存。</li>
+        </ul>
+        <h3>三端一致性 / 无障碍</h3>
+        <ul class="spec" style="padding-left:18px;margin:0;font-size:13px">
+          <li>三端动作集相同：看示例、填入、看预览、看完整语法；差异只在承载。</li>
+          <li>触控热区 ≥40px；PC 入口 24px 但与「复制一行」有 ≥8px 间距。</li>
+          <li>移动端 <code>visualViewport</code> 避让软键盘；抽屉底部留 <code>env(safe-area-inset-bottom)</code>。</li>
+          <li>尊重 <code>prefers-reduced-motion</code>，不使用弹跳/长动画。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 5. 实施映射 ============ -->
+  <div class="card">
+    <h2>五、确认后落到哪里（不改后端语义）</h2>
+    <table class="doc">
+      <tr><th>层</th><th>改动点</th><th>说明</th></tr>
+      <tr><td>内容</td><td><code>filter_help.py</code> <code>_NESTED_FILTER_EXPR_SECTIONS</code></td><td>每章补 <code>ops</code> / <code>vtypes</code> / <code>chips</code> 元数据，用于按当前条件过滤；文案改为“人话标题 + 函数签名小字”</td></tr>
+      <tr><td>渲染</td><td><code>render_nested_filter_help()</code></td><td>拆成 L1 浮层 / L2 手册两个渲染函数；L2 PC 复用 <code>.side-panel</code>、平板复用 <code>.modal</code>、移动复用 <code>.cat-sheet</code></td></tr>
+      <tr><td>入口</td><td><code>render.py</code> <code>nfLeafHtml</code>（值输入框模板）</td><td><code>? </code> 改为输入框内 <code>ƒx</code>；<code>emptyOp</code> 或 <code>value_type==='field'</code> 不渲染；40px 触控尺寸走 <code>@media (pointer:coarse)</code></td></tr>
+      <tr><td>插入</td><td><code>render.py</code> <code>insertExpr</code></td><td><code>nfActiveVal</code> 改为 <code>nfHelpTarget</code>（帮助发起时的输入框），修复 <code>nfRender()</code> 后锚点丢失</td></tr>
+      <tr><td>样式</td><td><code>ui_assets.py</code> 公共 CSS</td><td>新增 <code>.help-pop</code> / <code>.help-sheet</code> 等少量类；令牌全部复用 <code>:root</code>，不新起色值/间距</td></tr>
+      <tr><td>测试</td><td><code>tests/test_filter_help.py</code>、<code>tests/test_nested_filter_builder_ui.py</code></td><td>现有断言「<code>nf-help-btn</code> 在复制按钮之前」需同步；新增“字段/为空不渲染入口”“内容按 op 过滤”用例</td></tr>
+      <tr><td>不动</td><td>后端 <code>resolve_expression</code>、<code>nested_filter</code> 结构</td><td>本次只改前端呈现与插入链路，查询语义完全不变</td></tr>
+    </table>
+    <div class="ok" style="margin-top:10px">已按本稿实施（L1 浮层/抽屉 + L2 完整语法）；回归脚本：<code>scripts/ui-v2/e2e/nested-help-check.mjs</code>。</div>
+  </div>
+
+</div>
+
+<!-- ================= L1 浮层 ================= -->
+<div class="help-pop" id="helpPop" role="dialog" aria-label="值怎么写">
+  <div class="help-head">
+    <b id="helpTitle">值怎么写</b>
+    <button type="button" class="help-x" id="helpX" aria-label="关闭帮助" onclick="closeHelp(true)">✕</button>
+  </div>
+  <div class="help-scroll" id="helpBody"></div>
+  <div class="help-more">
+    <span class="small" id="helpFootHint">可直接点示例填入</span>
+    <button type="button" class="linkbtn" onclick="openManual()">查看完整语法 →</button>
+  </div>
+</div>
+
+<!-- ================= L2 抽屉（PC） ================= -->
+<div class="help-panel" id="helpPanel" role="dialog" aria-modal="true" aria-label="值怎么写（完整语法）">
+  <div class="hp-head">
+    <h3>值怎么写（完整语法）</h3>
+    <button type="button" class="help-x" aria-label="关闭帮助" onclick="closeManual(true)">✕</button>
+  </div>
+  <div class="hp-search"><input type="text" id="manualSearch" placeholder="搜「7 天前」「包含」「字段」" oninput="filterManual(this.value)"></div>
+  <div class="hp-body" id="manualBody"></div>
+  <div class="hp-foot"><button type="button" class="btn btn-sm" onclick="closeManual(true)">关闭</button></div>
+</div>
+
+<!-- ================= 遮罩 + 底部抽屉（平板/移动） ================= -->
+<div class="help-backdrop" id="helpBackdrop" onclick="closeSheet()"></div>
+<section class="help-sheet" id="helpSheet" role="dialog" aria-modal="true" aria-label="值怎么写">
+  <div class="help-sheet-grip"></div>
+  <div class="help-head">
+    <b id="sheetTitle">值怎么写</b>
+    <button type="button" class="help-x" aria-label="关闭帮助" onclick="closeSheet(true)">✕</button>
+  </div>
+  <div class="help-current" id="sheetCurrent"></div>
+  <div class="help-scroll" id="sheetBody"></div>
+  <div class="help-more">
+    <span class="small" id="sheetFootHint">可直接点示例填入</span>
+    <button type="button" class="linkbtn" onclick="openManual()">查看完整语法 →</button>
+  </div>
+</section>
+
+<script>
+/* =========================================================
+   1. 帮助内容（对齐 filter_help.py 的单一来源，增加适用条件）
+   ========================================================= */
+var SECTIONS = [
+  { id:'text', cat:'文本', title:'文本模糊匹配',
+    desc:'直接写文字就是“包含”；在文字前后加 * 可代替任意内容。',
+    ops:['contains','notcontains','eq','neq'], vtypes:['literal'],
+    rows:[['姓名里含“张”','张','包含“张”字即命中'],
+          ['以“李”开头','李*','“李”后面接任意内容'],
+          ['以“已发货”结尾','*已发货','任意内容 + “已发货”']] },
+  { id:'multi', cat:'文本', title:'多个值（或）',
+    desc:'用英文逗号分隔多个值，命中任一个就会显示。',
+    ops:['contains','notcontains'], vtypes:['literal'],
+    rows:[['完成或失败','完成,失败','两种状态都显示'],
+          ['排除测试数据','测试','不含“测试”二字的数据']] },
+  { id:'compare', cat:'数字/日期', title:'比较大小',
+    desc:'选“大于/小于/大于等于/小于等于”时，填数字、日期（2026-01-01）或日期时间。',
+    ops:['gt','lt','gte','lte'], vtypes:['literal'],
+    rows:[['金额大于 1000','1000','配合“大于”操作符'],
+          ['到期日晚于今天','today()','今天 00:00 起算']] },
+  { id:'now', cat:'动态日期', title:'此刻 now()',
+    desc:'表示“此刻这一秒”，不用填参数。',
+    ops:['gt','lt','gte','lte','eq','neq'], vtypes:['literal'],
+    rows:[['晚于此刻','now()','相当于当前时间点']] },
+  { id:'today', cat:'动态日期', title:'今天 today()',
+    desc:'表示“今天 00:00”，不用填参数。',
+    ops:['gt','lt','gte','lte','eq','neq'], vtypes:['literal'],
+    rows:[['创建日期不早于今天','today()','今天 00:00 这一时刻']] },
+  { id:'addsub', cat:'动态日期', title:'往前 / 往后推一段时间',
+    desc:'date_add 往后加，date_sub 往前减；单位 day / month / year。',
+    ops:['gt','lt','gte','lte','eq','neq'], vtypes:['literal'],
+    rows:[['7 天后','date_add(now(),7,\'day\')','现在往后推 7 天'],
+          ['30 天前','date_sub(now(),30,\'day\')','现在往前推 30 天'],
+          ['1 年前','date_sub(today(),1,\'year\')','今天往前推 1 年']] },
+  { id:'field', cat:'字段 / 表达式', title:'与另一列比较',
+    desc:'值类型选“字段”，表示和同一行的另一列比较。',
+    ops:['contains','notcontains','eq','neq','gt','lt','gte','lte'], vtypes:['field'],
+    rows:[['A 大于等于 B','选字段 B','逐行比较两列']] },
+  { id:'expr', cat:'字段 / 表达式', title:'列名表达式',
+    desc:'值类型选“表达式”后可写列名算数（仅 + - * / % // 和括号，不支持函数）。',
+    ops:['contains','notcontains','eq','neq','gt','lt','gte','lte'], vtypes:['expr'],
+    rows:[['A 大于 B*2','B*2','逐行计算后比较'],
+          ['金额合计','单价*数量','列名参与算数']] }
+];
+
+var OP_LABEL = { contains:'包含', notcontains:'不包含', eq:'等于', neq:'不等于',
+                 gt:'大于', lt:'小于', gte:'大于等于', lte:'小于等于',
+                 isempty:'为空', notempty:'不为空' };
+
+function isNoValueOp(op){ return op === 'isempty' || op === 'notempty'; }
+
+function helpTitle(op, vt){
+  if (vt === 'expr') return '表达式 · 用列名计算';
+  if (vt === 'field') return '字段 · 和另一列比较';
+  if (op === 'gt' || op === 'lt' || op === 'gte' || op === 'lte') return OP_LABEL[op] + ' · 数字或时间怎么写';
+  if (op === 'notcontains') return '不包含 · 排除哪些内容';
+  return (OP_LABEL[op] || '值') + ' · 文本怎么写';
+}
+
+function sectionsFor(op, vt){
+  return SECTIONS.filter(function(s){
+    return s.ops.indexOf(op) >= 0 && s.vtypes.indexOf(vt) >= 0;
+  });
+}
+
+function chipsFor(op, vt){
+  if (vt === 'expr') return ['B*2', '单价*数量', '(A+B)/2'];
+  if (op === 'gt' || op === 'lt' || op === 'gte' || op === 'lte') {
+    return ['now()', "date_sub(now(),30,'day')", "date_add(today(),7,'day')"];
+  }
+  return ['张*', '*北京*', '完成,失败'];
+}
+
+/* =========================================================
+   2. 日期解析（与 result_transform.resolve_expression 同语义）
+   ========================================================= */
+function pad2(n){ return (n < 10 ? '0' : '') + n; }
+function fmtDate(d){ return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+function todayD(){ var n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); }
+function shiftDate(d, n, unit){
+  unit = String(unit || '').replace(/s$/, '');
+  if (unit === 'day')  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  if (unit === 'week') return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n * 7);
+  if (unit === 'month') {
+    var total = d.getFullYear() * 12 + d.getMonth() + n;
+    var y = Math.floor(total / 12), m = total % 12;
+    var last = new Date(y, m + 1, 0).getDate();
+    return new Date(y, m, Math.min(d.getDate(), last));
+  }
+  if (unit === 'year') return new Date(d.getFullYear() + n, d.getMonth(), d.getDate());
+  return d;
+}
+function parseBase(s){
+  s = String(s || '').trim().replace(/^['"]|['"]$/g, '').toLowerCase();
+  if (s === 'now()' || s === 'today()') return todayD();
+  if (s === 'yesterday()') return shiftDate(todayD(), -1, 'day');
+  if (s === 'tomorrow()') return shiftDate(todayD(), 1, 'day');
+  var m = s.match(/^date\(\s*'(\d{4})-(\d{2})-(\d{2})'\s*\)$/);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+  return null;
+}
+function resolveExpr(v){
+  var raw = String(v == null ? '' : v);
+  var s = raw.trim().toLowerCase();
+  if (!s) return { kind:'empty', text:'' };
+  if (s === 'now()' || s === 'today()') return { kind:'ok', text: fmtDate(todayD()) };
+  if (s === 'yesterday()') return { kind:'ok', text: fmtDate(shiftDate(todayD(), -1, 'day')) };
+  if (s === 'tomorrow()')  return { kind:'ok', text: fmtDate(shiftDate(todayD(), 1, 'day')) };
+  var m = s.match(/^date\(\s*'(\d{4}-\d{2}-\d{2})'\s*\)$/);
+  if (m) return { kind:'ok', text: m[1] };
+  m = s.match(/^date_(add|sub)\(\s*(.+?)\s*,\s*(-?\d+)\s*,\s*'?([a-z]+)'?\s*\)$/);
+  if (m) {
+    var base = parseBase(m[2]);
+    if (!base) return { kind:'bad', text: raw };
+    var n = parseInt(m[3], 10) * (m[1] === 'sub' ? -1 : 1);
+    return { kind:'ok', text: fmtDate(shiftDate(base, n, m[4])) };
+  }
+  if (/^(now|today|yesterday|tomorrow|date_add|date_sub)\s*\(/.test(s)) return { kind:'bad', text: raw };
+  return { kind:'literal', text: raw };
+}
+
+/* =========================================================
+   3. 状态与工具
+   ========================================================= */
+var HELP_COLS = ['PM公司简称','PM项目名称','项目状态','金额','创建时间'];
+var HELP_OPLIST = [['contains','包含'],['notcontains','不包含'],['eq','等于'],['neq','不等于'],
+                   ['gt','大于'],['lt','小于'],['gte','大于等于'],['lte','小于等于'],
+                   ['isempty','为空'],['notempty','不为空']];
+var HELP_VTYPE = [['literal','固定值'],['field','字段'],['expr','表达式']];
+
+var nfState = demoState();
+var device = 'pc';
+var helpTarget = null;     // 发起帮助的输入框（插入锚点）
+var helpTrigger = null;    // 触发按钮（关闭后焦点归还）
+var helpOpen = false;
+var manualOpen = false;
+var suppressDocClick = false;
+
+var stage = document.getElementById('stage');
+var pop = document.getElementById('helpPop');
+var sheet = document.getElementById('helpSheet');
+var backdrop = document.getElementById('helpBackdrop');
+var panel = document.getElementById('helpPanel');
+
+function demoState(){
+  return { op:'and', conditions:[
+    { col:'PM公司简称', op:'contains', value:'', value_type:'literal' },
+    { col:'创建时间', op:'gte', value:"date_sub(now(),30,'day')", value_type:'literal' },
+    { col:'金额', op:'gt', value:'B*2', value_type:'expr' },
+    { col:'PM项目名称', op:'contains', value:'', value_type:'field' },
+    { col:'项目状态', op:'isempty', value:'', value_type:'literal' }
+  ]};
+}
+function escAttr(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function escHtml(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function nfGetNode(path){
+  var node = nfState;
+  if (path === '') return node;
+  path.split('.').forEach(function(p){ node = node.conditions[parseInt(p, 10)]; });
+  return node;
+}
+function nfPathInput(path){
+  var el = document.querySelector('.nf-leaf[data-path="' + path + '"] .nf-val');
+  return el;
+}
+
+/* =========================================================
+   4. 构建器渲染
+   ========================================================= */
+function normLeaf(c){
+  if (!c.value_type) c.value_type = 'literal';
+  if (['literal','field','expr'].indexOf(c.value_type) < 0) c.value_type = 'literal';
+  if (c.value == null) c.value = '';
+  return c;
+}
+function canHelp(c){ return !isNoValueOp(c.op) && c.value_type !== 'field'; }
+
+function valueControl(c, path){
+  var emptyOp = isNoValueOp(c.op);
+  if (emptyOp) return '<span class="nf-valwrap"><input class="nf-val" type="text" value="" placeholder="此条件无需填写值" disabled></span>';
+  if (c.value_type === 'field') {
+    var fOpts = '<option value="">— 选择字段 —</option>';
+    HELP_COLS.forEach(function(col){
+      fOpts += '<option value="' + escAttr(col) + '"' + (c.value === col ? ' selected' : '') + '>' + escHtml(col) + '</option>';
+    });
+    return '<span class="nf-valwrap"><select class="nf-val" onchange="nfSetVal(this,\'' + path + '\')">' + fOpts + '</select></span>';
+  }
+  var ph = c.value_type === 'expr' ? '如 B*2 或 单价*数量' : '值，可填 张* 或 now()';
+  var wrap = '<span class="nf-valwrap">' +
+    '<input class="nf-val" type="text" value="' + escAttr(c.value) + '" placeholder="' + escAttr(ph) +
+    '" oninput="nfSetVal(this,\'' + path + '\')">';
+  if (canHelp(c)) {
+    wrap += '<button type="button" class="nf-help-btn" aria-expanded="false" aria-label="值怎么写（表达式帮助）" title="值怎么写" onclick="openHelp(this)">ƒx</button>';
+  }
+  wrap += '</span>';
+  return wrap;
+}
+
+function leafHtml(c, path){
+  normLeaf(c);
+  var colOpts = '<option value="">— 选择列 —</option>';
+  HELP_COLS.forEach(function(col){
+    colOpts += '<option value="' + escAttr(col) + '"' + (c.col === col ? ' selected' : '') + '>' + escHtml(col) + '</option>';
+  });
+  var opOpts = '';
+  HELP_OPLIST.forEach(function(o){
+    opOpts += '<option value="' + o[0] + '"' + (c.op === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+  });
+  var vtOpts = '';
+  HELP_VTYPE.forEach(function(v){
+    vtOpts += '<option value="' + v[0] + '"' + (c.value_type === v[0] ? ' selected' : '') + '>' + v[1] + '</option>';
+  });
+  var emptyOp = isNoValueOp(c.op);
+  var hint = emptyOp ? '无需值' : (c.value_type === 'field' ? '选字段' : (c.value_type === 'expr' ? '如 B*2' : '字面量'));
+
+  return '<div class="nf-leaf" data-path="' + path + '">' +
+    '<select class="nf-col" onchange="nfSetCol(this,\'' + path + '\')">' + colOpts + '</select>' +
+    '<select class="nf-op" onchange="nfSetOp(this,\'' + path + '\')">' + opOpts + '</select>' +
+    '<select class="nf-vtype" onchange="nfSetVType(this,\'' + path + '\')"' + (emptyOp ? ' disabled' : '') + '>' + vtOpts + '</select>' +
+    valueControl(c, path) +
+    '<span class="nf-example">' + hint + '</span>' +
+    '<button type="button" class="btn btn-sm btn-ghost nf-copy" onclick="nfCopyNode(this)" title="复制这一行为新规则">复制一行</button>' +
+    '<button type="button" class="nf-rm" onclick="nfRemoveNode(this)" title="删除条件">✕</button>' +
+    '</div>';
+}
+
+function nodeHtml(node, isRoot, path){
+  var h = '<div class="nf-group" data-path="' + path + '"><div class="nf-group-head">';
+  h += '<select class="nf-andor" onchange="nfSetAndOr(this,\'' + path + '\')">' +
+       '<option value="and"' + (node.op === 'and' ? ' selected' : '') + '>且 (AND)</option>' +
+       '<option value="or"' + (node.op === 'or' ? ' selected' : '') + '>或 (OR)</option></select>';
+  h += '<button type="button" class="btn btn-sm" onclick="nfAddCond(\'' + path + '\')">+ 条件</button>';
+  h += '<button type="button" class="btn btn-sm" onclick="nfAddGroup(\'' + path + '\')">+ 分组</button>';
+  if (!isRoot) h += '<button type="button" class="btn btn-sm" onclick="nfRemoveNode(this)">删除组</button>';
+  h += '</div><div class="nf-children">';
+  (node.conditions || []).forEach(function(ch, i){
+    var cp = path === '' ? String(i) : path + '.' + i;
+    if (ch.op === 'and' || ch.op === 'or') h += nodeHtml(ch, false, cp);
+    else h += leafHtml(ch, cp);
+  });
+  h += '</div></div>';
+  return h;
+}
+
+function nfRender(){
+  document.getElementById('nf-tree').innerHTML = nodeHtml(nfState, true, '');
+  nfSyncJson();
+  if (helpOpen) { closeHelp(false); }
+}
+function nfSyncJson(){
+  document.getElementById('jsonOut').value = JSON.stringify(nfState, null, 2);
+}
+function nfSetAndOr(sel, path){ nfGetNode(path).op = sel.value; nfSyncJson(); }
+function nfSetCol(sel, path){ nfGetNode(path).col = sel.value; nfSyncJson(); }
+function nfSetOp(sel, path){
+  var n = nfGetNode(path);
+  n.op = sel.value;
+  if (isNoValueOp(n.op)) n.value = '';
+  nfRender();
+}
+function nfSetVType(sel, path){
+  var n = nfGetNode(path);
+  n.value_type = sel.value;
+  if (n.value_type === 'field') n.value = '';
+  nfRender();
+}
+function nfSetVal(inp, path){
+  var n = nfGetNode(path);
+  n.value = inp.value;
+  nfSyncJson();
+  if (helpOpen) refreshHelpPreview();
+}
+function nfAddCond(path){
+  nfGetNode(path).conditions.push({ col:'', op:'contains', value:'', value_type:'literal' });
+  nfRender();
+}
+function nfAddGroup(path){
+  nfGetNode(path).conditions.push({ op:'and', conditions:[] });
+  nfRender();
+}
+function nfCopyNode(btn){
+  var path = btn.closest('[data-path]').dataset.path;
+  if (path === '') return;
+  var node = nfGetNode(path);
+  var parentPath = path.indexOf('.') >= 0 ? path.slice(0, path.lastIndexOf('.')) : '';
+  var parent = nfGetNode(parentPath);
+  if (!parent || !parent.conditions) return;
+  parent.conditions.push(JSON.parse(JSON.stringify(node)));
+  nfRender();
+  var np = parentPath === '' ? String(parent.conditions.length - 1) : parentPath + '.' + (parent.conditions.length - 1);
+  var el = document.querySelector('.nf-leaf[data-path="' + np + '"]');
+  if (el) { el.scrollIntoView({ block:'nearest' }); }
+}
+function nfRemoveNode(btn){
+  var el = btn.closest('[data-path]');
+  var path = el.dataset.path;
+  if (!path) return;
+  var idx = parseInt(path.slice(path.lastIndexOf('.') + 1), 10);
+  var parentPath = path.indexOf('.') >= 0 ? path.slice(0, path.lastIndexOf('.')) : '';
+  nfGetNode(parentPath).conditions.splice(idx, 1);
+  nfRender();
+}
+function demoApply(){ alert('演示稿：生产实现会先跑现有校验，再写入 nested_filter 并提交。'); }
+function demoReset(){ nfState = demoState(); nfRender(); }
+
+/* =========================================================
+   5. L1：打开 / 渲染 / 定位
+   ========================================================= */
+function helpCtx(){
+  if (!helpTarget) return null;
+  var leaf = helpTarget.closest('.nf-leaf');
+  if (!leaf) return null;
+  var node = nfGetNode(leaf.dataset.path);
+  normLeaf(node);
+  return { node:node, op:node.op, vt:node.value_type };
+}
+
+function previewHtml(){
+  var ctx = helpCtx();
+  if (!ctx) return '';
+  var v = helpTarget.value;
+  if (!String(v).trim()) return '<div class="prev"><span class="muted">点下面的示例可直接填入</span></div>';
+  if (ctx.vt === 'expr') {
+    return '<div class="prev">列表达式 <code>' + escHtml(v) + '</code>，按行计算后比较</div>';
+  }
+  var r = resolveExpr(v);
+  if (r.kind === 'ok') {
+    return '<div class="prev ok">' + escHtml(v) + ' <span class="arrow">→</span> <b>' + escHtml(r.text) + '</b></div>';
+  }
+  if (r.kind === 'bad') {
+    return '<div class="prev bad">无法识别，将按原文比较：<code>' + escHtml(v) + '</code></div>';
+  }
+  return '<div class="prev"><span class="muted">按字面文本匹配</span></div>';
+}
+
+function secHtml(sec, open){
+  var rows = '';
+  sec.rows.forEach(function(r){
+    rows += '<tr><td>' + escHtml(r[0]) + '</td>' +
+            '<td><code>' + escHtml(r[1]) + '</code> ' +
+            '<button type="button" class="ins" onclick="fillValue(this,\'' + jsStr(r[1]) + '\')">填入</button></td>' +
+            '<td>' + escHtml(r[2]) + '</td></tr>';
+  });
+  return '<details class="help-sec"' + (open ? ' open' : '') + '>' +
+    '<summary>' + escHtml(sec.title) + '</summary>' +
+    '<p>' + escHtml(sec.desc) + '</p>' +
+    '<table><tr><th>想筛选</th><th>填写</th><th>含义</th></tr>' + rows + '</table>' +
+    '</details>';
+}
+
+function bodyHtml(ctx, isSheet){
+  var chips = chipsFor(ctx.op, ctx.vt);
+  var secs = sectionsFor(ctx.op, ctx.vt);
+  var h = '';
+  // 抽屉顶部已有「当前值」回显，正文不再重复预览
+  if (!isSheet) h += '<div id="popPreview">' + previewHtml() + '</div>';
+  h += '<div class="chiprow">';
+  chips.forEach(function(c){
+    h += '<button type="button" class="chip" onclick="fillValue(this,\'' + jsStr(c) + '\')">' + escHtml(c) + '</button>';
+  });
+  h += '</div>';
+  if (!secs.length) {
+    h += '<div class="small">这一类条件没有额外写法，直接填值即可。</div>';
+  } else {
+    secs.forEach(function(s, i){ h += secHtml(s, i === 0); });
+  }
+  return h;
+}
+
+function jsStr(s){
+  return String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '');
+}
+
+function openHelp(btn){
+  // 再次点同一个入口 = 关闭（与屏幕阅读器 aria-expanded 语义一致）
+  if (helpOpen && helpTrigger === btn) { closeHelp(true); return; }
+  suppressDocClick = true;
+  setTimeout(function(){ suppressDocClick = false; }, 0);
+  if (helpOpen) closeHelp(false);
+
+  helpTrigger = btn;
+  var leaf = btn.closest('.nf-leaf');
+  var node = nfGetNode(leaf.dataset.path);
+  var ctx = { op:node.op, vt:node.value_type };
+  helpTarget = nfPathInput(leaf.dataset.path) || null;
+
+  var title = helpTitle(ctx.op, ctx.vt);
+  var isSheet = device !== 'pc';
+
+  if (isSheet) {
+    pop.classList.remove('open');
+    document.getElementById('sheetTitle').textContent = title;
+    document.getElementById('sheetBody').innerHTML = bodyHtml(ctx, true);
+    document.getElementById('sheetFootHint').textContent = '填入后自动解析';
+    var sheetLink = document.querySelector('#helpSheet .help-more .linkbtn');
+    if (sheetLink) sheetLink.style.display = '';
+    updateSheetCurrent();
+    openSheetLayout();
+    sheet.dataset.size = device === 'tablet' ? 'md' : 'lg';
+    sheet.classList.add('open');
+    backdrop.classList.add('open');
+    var closeBtn = sheet.querySelector('.help-x');
+    if (closeBtn) closeBtn.focus();
+  } else {
+    document.getElementById('helpTitle').textContent = title;
+    document.getElementById('helpBody').innerHTML = bodyHtml(ctx, false);
+    document.getElementById('helpFootHint').textContent = '可直接点示例填入';
+    pop.classList.add('open');
+    placePopover(pop, btn);
+    var x = document.getElementById('helpX');
+    if (x) x.focus();
+  }
+  helpOpen = true;
+  btn.setAttribute('aria-expanded', 'true');
+}
+
+function refreshHelpPreview(){
+  if (!helpOpen) return;
+  if (device === 'pc') {
+    var holder = document.getElementById('popPreview');
+    if (holder) holder.innerHTML = previewHtml();
+  } else {
+    updateSheetCurrent();
+  }
+}
+
+function updateSheetCurrent(){
+  var ctx = helpCtx();
+  if (!ctx) return;
+  var v = helpTarget ? helpTarget.value : '';
+  var cur = document.getElementById('sheetCurrent');
+  if (!cur) return;
+  var res = '';
+  if (String(v).trim()) {
+    if (ctx.vt === 'expr') res = '<span class="res">按行计算</span>';
+    else {
+      var r = resolveExpr(v);
+      if (r.kind === 'ok') res = '<span class="res">→ ' + escHtml(r.text) + '</span>';
+      else if (r.kind === 'bad') res = '<span style="color:#b45309">无法识别，按原文比较</span>';
+      else res = '<span>按字面匹配</span>';
+    }
+  } else {
+    res = '<span>点示例可直接填入</span>';
+  }
+  cur.innerHTML = '<span>当前值</span><b>' + (String(v).trim() ? escHtml(v) : '（空）') + '</b>' + res;
+}
+
+function placePopover(el, anchor){
+  el.style.visibility = 'hidden';
+  el.style.display = 'flex';
+  var r = anchor.getBoundingClientRect();
+  var w = el.offsetWidth, h = el.offsetHeight;
+  var vw = window.innerWidth, vh = window.innerHeight, gap = 8;
+  var top = r.bottom + gap;
+  if (top + h > vh - 12) {
+    var up = r.top - gap - h;
+    top = up >= 12 ? up : Math.max(12, vh - 12 - h);
+  }
+  var left = r.left;
+  if (left + w > vw - 12) left = vw - 12 - w;
+  if (left < 12) left = 12;
+  el.style.top = top + 'px';
+  el.style.left = left + 'px';
+  el.style.visibility = 'visible';
+}
+
+function openSheetLayout(){
+  var r = stage.getBoundingClientRect();
+  var vw = document.documentElement.clientWidth || window.innerWidth;
+  backdrop.style.left = r.left + 'px';
+  backdrop.style.right = Math.max(0, vw - r.right) + 'px';
+  backdrop.style.top = '0';
+  backdrop.style.bottom = '0';
+  sheet.style.left = r.left + 'px';
+  sheet.style.right = Math.max(0, vw - r.right) + 'px';
+}
+
+function closeHelp(returnFocus){
+  if (!helpOpen) return;
+  helpOpen = false;
+  pop.classList.remove('open');
+  pop.style.display = '';        // 清掉 placePopover 的测量用内联 display
+  pop.style.visibility = '';
+  sheet.classList.remove('open');
+  backdrop.classList.remove('open');
+  if (helpTrigger) helpTrigger.setAttribute('aria-expanded', 'false');
+  if (returnFocus && helpTrigger) { try { helpTrigger.focus(); } catch (e) {} }
+}
+
+function closeSheet(returnFocus){
+  // 抽屉同时承载 L1 与 L2：打开「完整语法」后 helpOpen 已是 false，
+  // 必须按 manualOpen 分派，否则 ✕ / 遮罩点了没反应。
+  if (manualOpen) { closeManual(returnFocus); return; }
+  closeHelp(returnFocus);
+}
+
+/* =========================================================
+   6. 插入（锚点 = 发起帮助的输入框，按光标位置）
+   ========================================================= */
+// 示例 chip 是“完整取值”，点一下覆盖当前值；手动输入仍按光标正常编辑。
+function fillValue(el, text){
+  if (!helpTarget) {
+    var focusEl = document.querySelector('.nf-leaf .nf-val:not([disabled])');
+    if (!focusEl) return;
+    helpTarget = focusEl;
+  }
+  var input = helpTarget;
+  input.value = text;
+  var pos = text.length;
+  try { input.focus(); input.setSelectionRange(pos, pos); } catch (err) {}
+  input.dispatchEvent(new Event('input', { bubbles:true }));
+  if (helpOpen) refreshHelpPreview();
+  if (device !== 'pc') updateSheetCurrent();
+}
+
+/* =========================================================
+   7. L2 完整语法
+   ========================================================= */
+function manualHtml(withSearch){
+  var h = '';
+  if (withSearch) {
+    h += '<div class="hp-search" style="padding:0 0 8px">' +
+         '<input type="text" placeholder="搜「7 天前」「包含」「字段」" oninput="filterManual(this.value)">' +
+         '</div>';
+  }
+  SECTIONS.forEach(function(sec){
+    var rows = '';
+    sec.rows.forEach(function(r){
+      rows += '<tr><td>' + escHtml(r[0]) + '</td>' +
+              '<td><code>' + escHtml(r[1]) + '</code></td>' +
+              '<td>' + escHtml(r[2]) + '</td>' +
+              '<td><button type="button" class="ins" onclick="fillValue(this,\'' + jsStr(r[1]) + '\')">填入</button></td></tr>';
+    });
+    h += '<section class="manual-sec" data-text="' + escAttr(sec.cat + ' ' + sec.title + ' ' + sec.desc + ' ' + sec.rows.map(function(r){ return r.join(' '); }).join(' ')) + '">' +
+         '<h4>' + escHtml(sec.title) + '<span class="cat">' + escHtml(sec.cat) + '</span></h4>' +
+         '<p>' + escHtml(sec.desc) + '</p>' +
+         '<table><tr><th>想筛选</th><th>填写</th><th>含义</th><th></th></tr>' + rows + '</table>' +
+         '</section>';
+  });
+  return h;
+}
+
+function openManual(){
+  var ctx = helpCtx();
+  if (!ctx) return;
+  manualOpen = true;
+  document.getElementById('manualBody').innerHTML = manualHtml();
+  document.getElementById('manualSearch').value = '';
+  filterManual('');
+
+  if (device === 'pc') {
+    closeHelp(false);
+    panel.classList.add('open');
+    document.getElementById('manualSearch').focus();
+  } else {
+    closeHelp(false);
+    sheet.dataset.size = 'lg';
+    document.getElementById('sheetTitle').textContent = '值怎么写（完整语法）';
+    document.getElementById('sheetBody').innerHTML = manualHtml(true);
+    document.getElementById('sheetFootHint').textContent = '点「填入」写回当前条件';
+    var sheetLink2 = document.querySelector('#helpSheet .help-more .linkbtn');
+    if (sheetLink2) sheetLink2.style.display = 'none';
+    updateSheetCurrent();
+    var cur = document.getElementById('sheetCurrent');
+    if (cur) cur.style.display = 'flex';
+    openSheetLayout();
+    sheet.classList.add('open');
+    backdrop.classList.add('open');
+  }
+}
+
+function closeManual(returnFocus){
+  manualOpen = false;
+  panel.classList.remove('open');
+  var sheetLink3 = document.querySelector('#helpSheet .help-more .linkbtn');
+  if (sheetLink3) sheetLink3.style.display = '';
+  var cur = document.getElementById('sheetCurrent');
+  if (cur) cur.style.display = '';
+  sheet.classList.remove('open');
+  backdrop.classList.remove('open');
+  if (returnFocus && helpTrigger) { try { helpTrigger.focus(); } catch (e) {} }
+}
+
+function filterManual(q){
+  q = String(q || '').trim().toLowerCase();
+  var secs = document.querySelectorAll('.manual-sec');
+  for (var i = 0; i < secs.length; i++) {
+    var hit = !q || (secs[i].getAttribute('data-text') || '').toLowerCase().indexOf(q) >= 0;
+    secs[i].style.display = hit ? '' : 'none';
+  }
+}
+
+/* =========================================================
+   8. 事件：Esc / 外部点击 / 滚动重定位 / 设备切换
+   ========================================================= */
+document.addEventListener('keydown', function(e){
+  if (e.key !== 'Escape') return;
+  if (manualOpen) closeManual(true);
+  else if (helpOpen) closeHelp(true);
+});
+
+document.addEventListener('click', function(e){
+  if (suppressDocClick) return;
+  if (!helpOpen) return;
+  if (e.target.closest('.nf-help-btn') || e.target.closest('.help-pop') || e.target.closest('.help-sheet')) return;
+  closeHelp(false);
+});
+
+window.addEventListener('resize', function(){
+  if (!helpOpen) return;
+  if (device === 'pc') {
+    var btn = document.querySelector('.nf-help-btn[aria-expanded="true"]');
+    if (btn) placePopover(pop, btn);
+  } else {
+    openSheetLayout();
+  }
+});
+
+window.addEventListener('scroll', function(){
+  if (!helpOpen || device !== 'pc') return;
+  var btn = document.querySelector('.nf-help-btn[aria-expanded="true"]');
+  if (btn) placePopover(pop, btn);
+}, true);
+
+function setDevice(d){
+  device = d;
+  stage.setAttribute('data-device', d);
+  document.querySelectorAll('.devbtn').forEach(function(b){
+    b.setAttribute('aria-pressed', b.dataset.dev === d ? 'true' : 'false');
+  });
+  var notes = {
+    pc: 'PC：ƒx 内嵌在输入框右侧（24px），浮层锚定输入框，宽 320px、最高 420px 内部滚动；完整语法走右侧抽屉。',
+    tablet: '平板：ƒx 变为输入框右侧 40px 独立按钮；L1 变底部抽屉 60vh，L2 变居中弹窗。',
+    mobile: '移动：ƒx 40px；L1 抽屉 85vh，抽屉顶部实时回显「当前值 → 解析结果」；L2 全高抽屉。'
+  };
+  document.getElementById('deviceNote').textContent = notes[d] || '';
+  closeHelp(false);
+  closeManual(false);
+}
+
+/* =========================================================
+   9. 初始化
+   ========================================================= */
+setDevice('pc');
+nfRender();
+</script>
+</body>
+</html>

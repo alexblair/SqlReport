@@ -1,6 +1,6 @@
 # 执行层性能优化 实施计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **给执行代理**：按本仓库 `AGENTS.md` 与 `docs/compose/knowledge/09-agent-workflow.md` 逐任务实施并勾选（`- [ ]`）跟踪。
 
 > 状态: 已完成
 > 对应 spec: ../spec/2026-09-29-execution-layer-performance-design.md

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>确认稿：规则页卡嵌套筛选支持字段比较 / 表达式比较</title>
+<style>
+  :root { --bg:#f5f6f8; --surface:#fff; --border:#e2e8f0; --text:#1f2937; --muted:#64748b; --primary:#4f46e5; --danger:#b91c1c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
+  .wrap { max-width:1180px; margin:24px auto; padding:0 16px 40px; }
+  .banner { background:#eef2ff; border:1px solid #c7d2fe; color:#312e81; padding:12px 14px; border-radius:10px; margin-bottom:16px; }
+  .banner strong { display:block; margin-bottom:4px; }
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:16px; margin-bottom:16px; }
+  h1 { font-size:22px; margin:0 0 8px; }
+  h2 { font-size:16px; margin:0 0 10px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .grid { display:grid; grid-template-columns: 1.3fr 1fr; gap:16px; }
+  @media (max-width: 900px) { .grid { grid-template-columns:1fr; } }
+
+  /* builder styles aligned with render.py */
+  .nf-builder { border:1px solid var(--border); border-radius:8px; padding:12px; background:#f8fafc; }
+  .nf-group{margin:6px 0;padding:8px;border:1px dashed #cbd5e1;border-radius:6px;background:#fff}
+  .nf-group-head{display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
+  .nf-children{margin-left:14px}
+  .nf-leaf{display:flex;gap:6px;align-items:center;margin:6px 0;flex-wrap:wrap}
+  .nf-leaf select,.nf-group-head select,.nf-leaf input[type="text"]{padding:5px 7px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px;background:#fff}
+  .nf-leaf input.nf-val{flex:1;min-width:140px}
+  .nf-leaf .nf-vtype{min-width:88px}
+  .nf-help-btn{width:22px;height:22px;border-radius:50%;border:1px solid #cbd5e1;background:#fff;color:#475569;font-weight:700;cursor:pointer}
+  .nf-rm{border:none;background:transparent;color:var(--danger);cursor:pointer;font-size:13px}
+  .nf-example{font-size:11px;color:#94a3b8;white-space:nowrap}
+  .btn { border:1px solid #cbd5e1; background:#fff; color:#334155; border-radius:6px; padding:5px 10px; font-size:12px; cursor:pointer; }
+  .btn:hover { border-color:#94a3b8; }
+  .btn-primary { background:var(--primary); border-color:var(--primary); color:#fff; }
+  .btn-sm { padding:4px 8px; font-size:12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  textarea { width:100%; min-height:260px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; border:1px solid #cbd5e1; border-radius:6px; padding:10px; background:#fff; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; background:#e0e7ff; color:#3730a3; font-size:12px; margin-right:6px; }
+  .note { background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; font-size:13px; }
+  .note ul { margin:6px 0 0 18px; padding:0; }
+  .ok { color:#166534; font-weight:600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="banner">
+    <strong>交互确认稿（未实施到生产）</strong>
+    目标：规则页卡嵌套筛选支持字段与字段比较、字段与表达式比较。请确认交互形态、文案和 JSON 结构；确认后我再按此稿实施后端+前端。
+  </div>
+
+  <div class="card">
+    <h1>规则页卡 · 嵌套筛选字段比较（确认稿）</h1>
+    <div class="muted">示例列：<span class="pill">A</span><span class="pill">B</span><span class="pill">单价</span><span class="pill">数量</span><span class="pill">名称</span><span class="pill">备注</span><span class="pill">创建时间</span></div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>嵌套条件构建器（可交互）</h2>
+      <div class="nf-builder">
+        <div class="muted" style="margin-bottom:8px">每条条件新增“值类型”：固定值 / 字段 / 表达式。<code>isempty/notempty</code> 不需要右侧值。</div>
+        <div id="nf-tree"></div>
+        <div class="row" style="margin-top:10px">
+          <button type="button" class="btn btn-primary" onclick="nfApplyPreview()">应用（预览生成 JSON）</button>
+          <button type="button" class="btn" onclick="nfAddRootCond()">+ 条件</button>
+          <button type="button" class="btn" onclick="nfResetDemo()">恢复示例</button>
+        </div>
+      </div>
+      <div class="note" style="margin-top:12px">
+        <div><strong>你提出的例子在本稿中的对应方式：</strong></div>
+        <ul>
+          <li><code>A &gt;= B</code>：列 A，操作符“大于等于”，值类型“字段”，值选 B。</li>
+          <li><code>A &gt; B*2</code>：列 A，操作符“大于”，值类型“表达式”，值填 <code>B*2</code>。</li>
+          <li><code>A 包含 B</code>：列 A，操作符“包含”，值类型“字段”，值选 B。</li>
+          <li><code>A 不包含 B</code>：列 A，操作符“不包含”，值类型“字段”，值选 B。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>生成的 nested_filter JSON（预览）</h2>
+      <textarea id="jsonOut" spellcheck="false"></textarea>
+      <div class="note" style="margin-top:12px">
+        <div><strong>计划中的后端规则（待实施）：</strong></div>
+        <ul>
+          <li><code>value_type</code> 缺省或 <code>literal</code>：保持现有行为。</li>
+          <li><code>field</code>：<code>value</code> 必须是当前报表存在的列名。</li>
+          <li><code>expr</code>：安全 AST 白名单表达式，只允许列名、数字、<code>+ - * / % // ()</code>、一元正负；不使用 <code>eval</code>。</li>
+          <li>数值/日期操作符在 field/expr 下按现有可比规则比较；不可比时该行不命中；校验时报清晰错误。</li>
+        </ul>
+        <div style="margin-top:8px" class="ok">已确认：A =&gt; B 按 A &gt;= B 理解。</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const NF_COLS = ["A","B","单价","数量","名称","备注","创建时间"];
+const NF_OPLIST = [
+  ["contains","包含"],["notcontains","不包含"],["eq","等于"],["neq","不等于"],
+  ["gt","大于"],["lt","小于"],["gte","大于等于"],["lte","小于等于"],
+  ["isempty","为空"],["notempty","不为空"]
+];
+const NF_VTYPE = [["literal","固定值"],["field","字段"],["expr","表达式"]];
+
+let nfState = demoState();
+
+function demoState(){
+  return {
+    op: "and",
+    conditions: [
+      {col:"A", op:"gte", value:"B", value_type:"field"},
+      {col:"A", op:"gt", value:"B*2", value_type:"expr"},
+      {col:"名称", op:"contains", value:"备注", value_type:"field"},
+      {op:"or", conditions:[
+        {col:"单价", op:"gt", value:"数量", value_type:"field"},
+        {col:"创建时间", op:"gt", value:"2026-1-1 0:0:0", value_type:"literal"}
+      ]}
+    ]
+  };
+}
+
+function escAttr(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function escHtml(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function nfGetNode(path){ if(path==='') return nfState; let node=nfState; for(const p of path.split('.')) node=node.conditions[parseInt(p,10)]; return node; }
+function nfNormalizeLeaf(c){
+  if(!c.value_type) c.value_type = 'literal';
+  if(c.value_type !== 'literal' && c.value_type !== 'field' && c.value_type !== 'expr') c.value_type = 'literal';
+  if(c.value == null) c.value = '';
+  return c;
+}
+
+function nfValueControl(c, path){
+  nfNormalizeLeaf(c);
+  const emptyOp = (c.op==='isempty'||c.op==='notempty');
+  if(emptyOp) return '<input class="nf-val" type="text" value="" placeholder="该操作符无需值" disabled>';
+  if(c.value_type === 'field') {
+    let opts = '<option value="">— 选择字段 —</option>';
+    NF_COLS.forEach(col => { opts += `<option value="${escAttr(col)}"${c.value===col?' selected':''}>${escHtml(col)}</option>`; });
+    return `<select class="nf-val" onchange="nfSetVal(this,'${path}')">${opts}</select>`;
+  }
+  if(c.value_type === 'expr') {
+    return `<input class="nf-val" type="text" value="${escAttr(c.value||'')}" placeholder="如 B*2 或 单价*数量" oninput="nfSetVal(this,'${path}')">`;
+  }
+  return `<input class="nf-val" type="text" value="${escAttr(c.value||'')}" placeholder="值，可填 张* 或 2026-1-1" oninput="nfSetVal(this,'${path}')">`;
+}
+
+function nfLeafHtml(c, path){
+  nfNormalizeLeaf(c);
+  let colOpts='<option value="">— 选择列 —</option>';
+  NF_COLS.forEach(col => { colOpts += `<option value="${escAttr(col)}"${c.col===col?' selected':''}>${escHtml(col)}</option>`; });
+  let opOpts='';
+  NF_OPLIST.forEach(o => { opOpts += `<option value="${o[0]}"${c.op===o[0]?' selected':''}>${o[1]}</option>`; });
+  let vtOpts='';
+  NF_VTYPE.forEach(v => { vtOpts += `<option value="${v[0]}"${c.value_type===v[0]?' selected':''}>${v[1]}</option>`; });
+  const emptyOp = (c.op==='isempty'||c.op==='notempty');
+  return `<div class="nf-leaf" data-path="${path}">
+    <select class="nf-col" onchange="nfSetCol(this,'${path}')">${colOpts}</select>
+    <select class="nf-op" onchange="nfSetOp(this,'${path}')">${opOpts}</select>
+    <select class="nf-vtype" onchange="nfSetVType(this,'${path}')" ${emptyOp?'disabled':''}>${vtOpts}</select>
+    ${nfValueControl(c, path)}
+    <span class="nf-example">${emptyOp ? '无需值' : (c.value_type==='field' ? '选字段' : c.value_type==='expr' ? '如 B*2' : '字面量')}</span>
+    <button type="button" class="nf-rm" onclick="nfRemoveNode('${path}')" title="删除条件">✕</button>
+  </div>`;
+}
+
+function nfNodeHtml(node, isRoot, path){
+  let h = `<div class="nf-group" data-path="${path}"><div class="nf-group-head">`;
+  h += `<select class="nf-andor" onchange="nfSetAndOr(this,'${path}')">
+    <option value="and"${node.op==='and'?' selected':''}>且 (AND)</option>
+    <option value="or"${node.op==='or'?' selected':''}>或 (OR)</option>
+  </select>`;
+  h += `<button type="button" class="btn btn-sm" onclick="nfAddCond('${path}')">+ 条件</button>`;
+  h += `<button type="button" class="btn btn-sm" onclick="nfAddGroup('${path}')">+ 分组</button>`;
+  if(!isRoot) h += `<button type="button" class="btn btn-sm" onclick="nfRemoveNode('${path}')">删除组</button>`;
+  h += `</div><div class="nf-children">`;
+  (node.conditions||[]).forEach((ch,i)=>{
+    const cp = path==='' ? String(i) : path+'.'+i;
+    if(ch.op==='and' || ch.op==='or') h += nfNodeHtml(ch,false,cp); else h += nfLeafHtml(ch,cp);
+  });
+  h += '</div></div>';
+  return h;
+}
+
+function nfRender(){ document.getElementById('nf-tree').innerHTML = nfNodeHtml(nfState,true,''); nfSyncJson(); }
+function nfSyncJson(){ document.getElementById('jsonOut').value = JSON.stringify(nfState, null, 2); }
+function nfSetAndOr(sel,path){ nfGetNode(path).op = sel.value; nfSyncJson(); }
+function nfSetCol(sel,path){ nfGetNode(path).col = sel.value; nfSyncJson(); }
+function nfSetOp(sel,path){ const n=nfGetNode(path); n.op=sel.value; if(n.op==='isempty'||n.op==='notempty'){ n.value=''; } nfRender(); }
+function nfSetVType(sel,path){ const n=nfGetNode(path); n.value_type=sel.value; if(n.value_type==='field') n.value=''; if(n.value_type==='expr' && n.value==null) n.value=''; nfRender(); }
+function nfSetVal(inp,path){ nfGetNode(path).value = inp.value; nfSyncJson(); }
+function nfAddCond(path){ nfGetNode(path).conditions.push({col:'',op:'contains',value:'',value_type:'literal'}); nfRender(); }
+function nfAddGroup(path){ nfGetNode(path).conditions.push({op:'and',conditions:[]}); nfRender(); }
+function nfAddRootCond(){ nfAddCond(''); }
+function nfRemoveNode(path){ if(path==='') return; const idx=parseInt(path.slice(path.lastIndexOf('.')+1),10); const parent=nfGetNode(path.indexOf('.')>=0?path.slice(0,path.lastIndexOf('.')):''); parent.conditions.splice(idx,1); nfRender(); }
+function nfApplyPreview(){ nfSyncJson(); alert('预览已更新右侧 JSON（生产实现时将校验并应用到 nested_filter）'); }
+function nfResetDemo(){ nfState = demoState(); nfRender(); }
+
+nfRender();
+</script>
+</body>
+</html>

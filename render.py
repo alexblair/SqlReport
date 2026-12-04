@@ -27,7 +27,7 @@ import branding
 import redis_cache
 import static_cache
 from filter_help import (render_filter_help, FILTER_HINT_SUFFIX,
-                       render_nested_filter_help_popup, nested_filter_help_content)
+                       render_nested_filter_help, nested_filter_help_content)
 import markdown_render
 
 logger = logging.getLogger(__name__)
@@ -133,37 +133,73 @@ function toggleCatNode(ev, node) {
 }
 function toggleCatKids(ev, btn) {
   /* 独立展开箭头：只切换「本行自己的」下级容器 .kids 的 .on。
-     不向往外扩散、不碰兄弟节点、不碰右侧列表，与左侧行点击（定位）职责分离。 */
+     不向往外扩散、不碰兄弟节点、不碰右侧列表，与左侧行点击（定位）职责分离。
+     弹层同步树会重写 id：优先在当前树容器内查找，避免误操作主树。 */
   if (ev && ev.stopPropagation) ev.stopPropagation();
   var row = btn && btn.closest ? btn.closest(".cat") : null;
   if (!row) return;
-  var id = row.getAttribute("data-kids");
+  var id = (btn.getAttribute && btn.getAttribute("data-kids")) || row.getAttribute("data-kids");
   if (!id) return;
-  var kids = document.getElementById(id);
+  var scope = row.closest && (row.closest("#cat-sheet-body") || row.closest(".tree") || document);
+  var kids = (scope && scope.querySelector) ? scope.querySelector('#' + CSS.escape(id)) : null;
+  if (!kids) kids = document.getElementById(id);
   if (!kids) return;
   var open = kids.classList.toggle("on");
-  btn.setAttribute("aria-expanded", open ? "true" : "false");
-  var ch = btn.querySelector(".chev");
+  var b = (row.querySelector && row.querySelector('.cat-expand[data-kids="' + id + '"]')) || btn;
+  if (b && b.setAttribute) b.setAttribute("aria-expanded", open ? "true" : "false");
+  var ch = b && b.querySelector ? b.querySelector(".chev") : null;
   if (ch) ch.textContent = open ? "\u25be" : "\u25b8";
+}
+function _catScrollBox(el) {
+  /* 定位目标最近的纵向滚动容器（PC 右栏 .split-main）；无则回退整页滚动。 */
+  var p = el && el.parentElement;
+  while (p && p !== document.body && p !== document.documentElement) {
+    var st = window.getComputedStyle(p);
+    if ((st.overflowY === 'auto' || st.overflowY === 'scroll')
+        && p.scrollHeight > p.clientHeight + 1) return p;
+    p = p.parentElement;
+  }
+  return null;
 }
 function catTreeLocate(node) {
   /* BUG-3：点击左树层级 → 右栏（列表或卡片）滚动定位到该分类分组，并高亮。
-     复用既有锚点高亮机制（.row-highlight），不再自己造一套。
-     目标区块对两种视图都成立：定位到 .cat-block 本身（卡片/列表都在其中）。 */
+     PC：右栏是独立滚动容器（页头/左树固定），滚动量只作用在该容器内；
+     小屏/无独立容器时回退整页滚动。不再使用 scrollIntoView（会牵动整页）。 */
   var row = node && node.closest ? node.closest("[data-target]") : node;
   if (!row || !row.getAttribute) return;
   var target = row.getAttribute("data-target");
   if (!target) return;
   var block = document.getElementById(target);
   if (!block) return;
-  /* 左树高亮当前层级（单一实现：沿用 .cat.active） */
+  /* 左树高亮当前层级（含弹层副本场景，统一清理后同步主树） */
   var cats = document.querySelectorAll(".tree .cat");
   for (var i = 0; i < cats.length; i++) cats[i].classList.remove("active");
   if (row.classList && row.classList.contains("cat")) row.classList.add("active");
+  var rowId = row.getAttribute("data-id");
+  if (rowId) {
+    var src = document.querySelector('#cat-tree .cat[data-id="' + rowId + '"]');
+    if (src) src.classList.add("active");
+  }
   /* 目标分组若折叠则先展开，否则定位过去看不到内容 */
   block.classList.remove("collapsed");
-  /* 滚动定位：优先最近可滚动祖先，直接用 scrollIntoView 即可 */
-  if (block.scrollIntoView) block.scrollIntoView({block: "start", behavior: "smooth"});
+  /* 滚动定位：优先右栏滚动容器，容器顶部对齐目标块（留 8px 呼吸位） */
+  var box = _catScrollBox(block);
+  if (box) {
+    var t = block.getBoundingClientRect().top - box.getBoundingClientRect().top
+          + box.scrollTop - 8;
+    if (t < 0) t = 0;
+    try { box.scrollTo({ top: t, behavior: "smooth" }); } catch (e) { box.scrollTop = t; }
+  } else {
+    var offset = 86;
+    var rect = block.getBoundingClientRect();
+    var top = rect.top + (window.pageYOffset || document.documentElement.scrollTop || 0) - offset;
+    if (top < 0) top = 0;
+    try {
+      window.scrollTo({ top: top, behavior: "smooth" });
+    } catch (e2) {
+      window.scrollTo(0, top);
+    }
+  }
   /* 高亮复用既有 .row-highlight（重播动画需先移除再加回） */
   block.classList.remove("row-highlight");
   void block.offsetWidth;
@@ -542,6 +578,273 @@ function initSidebarHandle() {
     window.__sbStorageErr = null;
   }
 }
+
+/* ---- 报表配置：左栏可拖拽分栏（方案 A，精确指针） ---- */
+var _splitDrag = null;
+function initSplitResizer() {
+  var split = document.getElementById('reports-split');
+  var resizer = document.getElementById('reports-split-resizer');
+  if (!split || !resizer || resizer.dataset.bound === '1') return;
+  resizer.dataset.bound = '1';
+  var storeKey = 'sqlreport_split_width_' + (split.getAttribute('data-split-key') || 'config-reports');
+  function isCoarse() {
+    return !!(window.matchMedia && (window.matchMedia('(pointer:coarse)').matches || window.matchMedia('(max-width:1024px)').matches));
+  }
+  function applyWidth(w, persist) {
+    if (isCoarse()) { split.style.removeProperty('--split-left'); return; }
+    var max = Math.min(420, Math.round(split.clientWidth * 0.45));
+    if (max < 220) max = 220;
+    w = Math.max(220, Math.min(max, Math.round(w)));
+    split.style.setProperty('--split-left', w + 'px');
+    resizer.setAttribute('aria-valuenow', String(w));
+    if (persist) {
+      try { localStorage.setItem(storeKey, String(w)); } catch (e) {
+        if (!window.__splitStoreWarned) {
+          window.__splitStoreWarned = true;
+          showFlashWarn('分栏宽度记忆不可用：仅本页有效。');
+        }
+      }
+    }
+  }
+  function restore() {
+    if (isCoarse()) { split.style.removeProperty('--split-left'); return; }
+    var w = 300;
+    try { var v = parseInt(localStorage.getItem(storeKey), 10); if (!isNaN(v)) w = v; } catch (e) {}
+    applyWidth(w, false);
+  }
+  /* 分栏高度：填满视口剩余空间 → 右栏独立滚动，页头/左树不随内容移动 */
+  function applyPaneHeight() {
+    if (isCoarse()) { split.style.removeProperty('height'); return; }
+    split.style.removeProperty('height');
+    var docTop = split.getBoundingClientRect().top
+      + (window.pageYOffset || document.documentElement.scrollTop || 0);
+    var h = window.innerHeight - docTop - 20;
+    if (h < 320) h = 320;
+    split.style.height = Math.round(h) + 'px';
+    /* 一次校正：确保整页不再产生纵向滚动（否则页头/左树仍会被带着走） */
+    var over = document.documentElement.scrollHeight - window.innerHeight;
+    if (over > 0) {
+      split.style.height = Math.max(320, Math.round(h - over - 1)) + 'px';
+    }
+  }
+  restore();
+  applyPaneHeight();
+  if (window.requestAnimationFrame) window.requestAnimationFrame(applyPaneHeight);
+  if (document.readyState !== 'complete') window.addEventListener('load', applyPaneHeight);
+  window.addEventListener('resize', function () {
+    applyPaneHeight();
+    if (isCoarse()) { split.style.removeProperty('--split-left'); return; }
+    var cur = parseInt(getComputedStyle(split).getPropertyValue('--split-left'), 10);
+    applyWidth(isNaN(cur) ? 300 : cur, false);
+  });
+  resizer.addEventListener('pointerdown', function (e) {
+    if (isCoarse()) return;
+    _splitDrag = { x: e.clientX, w: parseInt(getComputedStyle(split).getPropertyValue('--split-left'), 10) || 300 };
+    try { resizer.setPointerCapture(e.pointerId); } catch (err) {}
+    document.body.classList.add('is-resizing');
+    e.preventDefault();
+  });
+  resizer.addEventListener('pointermove', function (e) {
+    if (!_splitDrag) return;
+    applyWidth(_splitDrag.w + (e.clientX - _splitDrag.x), false);
+  });
+  function endDrag() {
+    if (!_splitDrag) return;
+    _splitDrag = null;
+    document.body.classList.remove('is-resizing');
+    applyWidth(parseInt(getComputedStyle(split).getPropertyValue('--split-left'), 10) || 300, true);
+  }
+  resizer.addEventListener('pointerup', endDrag);
+  resizer.addEventListener('pointercancel', endDrag);
+  resizer.addEventListener('dblclick', function () { if (!isCoarse()) applyWidth(300, true); });
+  resizer.addEventListener('keydown', function (e) {
+    if (isCoarse()) return;
+    var cur = parseInt(getComputedStyle(split).getPropertyValue('--split-left'), 10) || 300;
+    if (e.key === 'ArrowLeft') { applyWidth(cur - 16, true); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { applyWidth(cur + 16, true); e.preventDefault(); }
+    else if (e.key === 'Home') { applyWidth(220, true); e.preventDefault(); }
+    else if (e.key === 'End') { applyWidth(420, true); e.preventDefault(); }
+  });
+}
+
+/* ---- 分类树 ⋯ 操作菜单（方案 A） ---- */
+function closeCatActionMenu() {
+  var menu = document.getElementById('cat-action-menu');
+  if (menu) { menu.classList.remove('on'); menu.innerHTML = ''; }
+}
+function openCatActionMenu(ev, btn) {
+  if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+  var row = btn && btn.closest ? btn.closest('.cat') : null;
+  var menu = document.getElementById('cat-action-menu');
+  if (!row || !menu) return;
+  var editHref = btn.getAttribute('data-edit-href') || '';
+  var addHref = btn.getAttribute('data-add-href') || '';
+  var mu = btn.getAttribute('data-move-up') || '';
+  var md = btn.getAttribute('data-move-down') || '';
+  var df = btn.getAttribute('data-delete-form') || '';
+  var html = '';
+  if (mu) html += '<button type="button" role="menuitem" data-menu-act="move-up" data-form="' + _esc(mu) + '">上移</button>';
+  if (md) html += '<button type="button" role="menuitem" data-menu-act="move-down" data-form="' + _esc(md) + '">下移</button>';
+  if (mu || md) html += '<div class="menu-sep" aria-hidden="true"></div>';
+  if (editHref) html += '<a role="menuitem" href="' + _esc(editHref) + '">编辑分类</a>';
+  if (addHref) html += '<a role="menuitem" href="' + _esc(addHref) + '">新增子分类</a>';
+  if (editHref) html += '<a role="menuitem" href="' + _esc(editHref) + '">移动到…</a>';
+  if (df) {
+    html += '<div class="menu-sep" aria-hidden="true"></div>';
+    html += '<button type="button" role="menuitem" class="danger" data-menu-act="delete" data-form="' + _esc(df) + '">删除分类</button>';
+  }
+  menu.innerHTML = html;
+  menu.classList.add('on');
+  var r = btn.getBoundingClientRect();
+  var left = Math.min(r.left, window.innerWidth - 190);
+  var top = r.bottom + 6;
+  if (top + 280 > window.innerHeight) top = Math.max(8, r.top - 286);
+  if (window.matchMedia && window.matchMedia('(max-width:1024px)').matches) {
+    menu.style.left = '';
+    menu.style.top = '';
+    menu.classList.add('sheet-menu');
+  } else {
+    menu.classList.remove('sheet-menu');
+    menu.style.left = Math.max(8, left) + 'px';
+    menu.style.top = top + 'px';
+  }
+  menu.dataset.rowId = row.getAttribute('data-id') || '';
+}
+function _esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function initCatActionMenu() {
+  if (document.body.dataset.catMenuBound === '1') return;
+  document.body.dataset.catMenuBound = '1';
+  document.addEventListener('click', function (e) {
+    var more = e.target.closest && e.target.closest('[data-cat-more]');
+    if (more) { openCatActionMenu(e, more); return; }
+    var menu = document.getElementById('cat-action-menu');
+    if (!menu || !menu.classList.contains('on')) return;
+    var item = e.target.closest && e.target.closest('[data-menu-act]');
+    if (item && menu.contains(item)) {
+      var act = item.getAttribute('data-menu-act');
+      var fid = item.getAttribute('data-form');
+      var form = fid ? document.getElementById(fid) : null;
+      closeCatActionMenu();
+      if (form) {
+        if (act === 'delete') {
+          if (typeof form.requestSubmit === 'function') form.requestSubmit();
+          else form.submit();
+        } else {
+          form.submit();
+        }
+      }
+      return;
+    }
+    if (e.target.closest && e.target.closest('#cat-action-menu')) return;
+    closeCatActionMenu();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeCatActionMenu();
+  });
+}
+
+/* ---- 移动端分类弹层（全树保留，方案 A） ---- */
+var _catSheetPrevFocus = null;
+function syncCatSheetContent() {
+  var src = document.getElementById('cat-tree');
+  var body = document.getElementById('cat-sheet-body');
+  if (!src || !body) return;
+  /* 关键：整棵 .tree 连根复制，而不是只拷 innerHTML。
+     树的折叠/缩进/行布局/路径行/计数对齐等**全部**样式都以 `.tree` 为祖先限定
+     （`.tree .kids{display:none}`、`.tree .kids.on`、`.tree .cat{display:flex}`…）。
+     只拷 innerHTML 会丢掉这个作用域 → 弹层里箭头切了 class 也没有任何视觉变化、
+     树永远是全展开且无缩进（历史 BUG）。 */
+  var clone = src.cloneNode(true);
+  clone.id = 'cat-sheet-tree';
+  clone.removeAttribute('data-cat-tree-source');
+  /* 去重隐藏表单（data-form 引用仍指向主树中的表单） */
+  var forms = clone.querySelectorAll('form.cat-action-form');
+  for (var i = 0; i < forms.length; i++) forms[i].parentNode.removeChild(forms[i]);
+  /* 更新弹层内 kids id，避免与主树重复；同步 data-kids 引用 */
+  var kids = clone.querySelectorAll('.kids[id]');
+  for (var j = 0; j < kids.length; j++) {
+    var oldId = kids[j].id;
+    var newId = 'sheet-' + oldId;
+    kids[j].id = newId;
+    var refs = clone.querySelectorAll('[data-kids="' + oldId + '"]');
+    for (var k = 0; k < refs.length; k++) refs[k].setAttribute('data-kids', newId);
+  }
+  body.innerHTML = '';
+  body.appendChild(clone);
+}
+function setCatSheetPath(path) {
+  var el = document.getElementById('cat-sheet-path');
+  if (el) el.textContent = path || '全部报表';
+}
+function openCatSheet() {
+  var sheet = document.getElementById('cat-sheet');
+  var bd = document.getElementById('cat-sheet-backdrop');
+  if (!sheet || !bd) return;
+  syncCatSheetContent();
+  var active = document.querySelector('#cat-tree .cat.active');
+  setCatSheetPath(active ? (active.getAttribute('data-path') || '全部报表') : '全部报表');
+  _catSheetPrevFocus = document.activeElement;
+  sheet.classList.add('on');
+  sheet.setAttribute('aria-hidden', 'false');
+  bd.classList.add('on');
+  var btn = document.getElementById('cat-sheet-open');
+  if (btn) btn.setAttribute('aria-expanded', 'true');
+  try { history.pushState({catSheet: 1}, ''); } catch (e) {}
+  var closeBtn = sheet.querySelector('.cat-sheet-close');
+  if (closeBtn) { try { closeBtn.focus(); } catch (e) {} }
+}
+function closeCatSheet(fromPop) {
+  var sheet = document.getElementById('cat-sheet');
+  var bd = document.getElementById('cat-sheet-backdrop');
+  if (!sheet || !sheet.classList.contains('on')) return;
+  sheet.classList.remove('on');
+  sheet.setAttribute('aria-hidden', 'true');
+  if (bd) bd.classList.remove('on');
+  var btn = document.getElementById('cat-sheet-open');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+  closeCatActionMenu();
+  if (_catSheetPrevFocus && _catSheetPrevFocus.focus) {
+    try { _catSheetPrevFocus.focus({ preventScroll: true }); } catch (e) { try { _catSheetPrevFocus.focus(); } catch (e2) {} }
+  }
+  _catSheetPrevFocus = null;
+  if (!fromPop) {
+    try { if (history.state && history.state.catSheet) history.back(); } catch (e) {}
+  }
+}
+function initCatSheet() {
+  var sheet = document.getElementById('cat-sheet');
+  if (!sheet || sheet.dataset.bound === '1') return;
+  sheet.dataset.bound = '1';
+  // 弹层内行点击：定位并关闭（全树保留，不钻取）
+  sheet.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('.cat-expand')) return;
+    if (e.target.closest && e.target.closest('[data-cat-more]')) return;
+    var row = e.target.closest && e.target.closest('.cat[data-target]');
+    if (!row || !sheet.contains(row)) return;
+    var id = row.getAttribute('data-id');
+    var srcRow = id ? document.querySelector('#cat-tree .cat[data-id="' + id + '"]') : null;
+    if (srcRow) catTreeLocate(srcRow); else catTreeLocate(row);
+    setCatSheetPath(row.getAttribute('data-path') || '');
+    closeCatSheet();
+  });
+  sheet.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { e.preventDefault(); closeCatSheet(); return; }
+    if (e.key !== 'Tab') return;
+    var f = sheet.querySelectorAll('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    if (!f.length) return;
+    var first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+  window.addEventListener('popstate', function () {
+    if (sheet.classList.contains('on')) closeCatSheet(true);
+  });
+}
+
 function initPage() {
   /* 页面初始化（DOMContentLoaded 与无刷新换页后共用；需幂等） */
   initApiUrls();
@@ -554,6 +857,9 @@ function initPage() {
   initConfigFilter();
   initRecentReports();
   initSqlEditorTabIndent();
+  initSplitResizer();
+  initCatActionMenu();
+  initCatSheet();
 }
 document.addEventListener('DOMContentLoaded', initPage);
 function applyRulesJson() {
@@ -1481,7 +1787,9 @@ def build_nested_filter_builder_html(all_columns: list[str], nested_filter=None)
     - 操作符下拉（10 种，与后端 _NESTED_LEAF_OPS 对齐）；
     - 值输入框支持静态文本与表达式（now()/today()/date_add/date_sub）；
     - 表达式模板面板（FR-003）：now()/today() 点击即插入；date_add/date_sub 弹出输入表单后插入；
-    - 每个值输入框旁内嵌悬浮提示与示例（FR-009），完整帮助来自 filter_help 模块（FR-010）；
+    - 值输入框内嵌「ƒx 值怎么写」入口：PC 锚定浮层、触屏底部抽屉，内容按当前操作符/
+      值类型过滤并提供解析预览（确认稿 2026-12-04，内容单一来源见 filter_help）；
+    - 「完整语法」在 PC 为右侧抽屉、触屏为全高抽屉，支持搜索与一键填入；
     - UI 与 JSON 双向同步：树编辑实时写回 JSON 文本框；亦支持「从 JSON 载入」回写树；
     - 「应用嵌套筛选」把 JSON 写入筛选表单 ff 的 hidden input 并提交（与现有筛选并存，FR-005）。
     """
@@ -1491,27 +1799,40 @@ def build_nested_filter_builder_html(all_columns: list[str], nested_filter=None)
     op_list_json = json.dumps(_NF_OP_LABELS, ensure_ascii=False)
     init_json = json.dumps(init_state, ensure_ascii=False)
 
+    vtype_json = json.dumps([("literal", "固定值"), ("field", "字段"), ("expr", "表达式")], ensure_ascii=False)
     # JS 主逻辑（普通字符串，花括号为字面量；动态数据用 + 拼接注入）
     js = (
         "var NF_COLS = " + cols_json + ";\n"
         "var NF_OPLIST = " + op_list_json + ";\n"
+        "var NF_VTYPE = " + vtype_json + ";\n"
         "var nfState = " + init_json + ";\n"
         "var nfActiveVal = null;\n"
         "var nfDateKind = 'add';\n"
         "function escAttr(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/\"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}\n"
         "function escHtml(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}\n"
         "function nfGetNode(path){if(path==='')return nfState;var node=nfState;var ps=path.split('.');for(var i=0;i<ps.length;i++){node=node.conditions[parseInt(ps[i],10)];}return node;}\n"
-        "function nfLeafHtml(c,path){"
+        "function nfNormLeaf(c){if(!c.value_type)c.value_type='literal';if(c.value_type!=='literal'&&c.value_type!=='field'&&c.value_type!=='expr')c.value_type='literal';if(c.value==null)c.value='';return c;}\n"
+        "function nfLeafHtml(c,path){nfNormLeaf(c);"
         "var colOpts='<option value=\"\">— 选择列 —</option>';"
         "NF_COLS.forEach(function(col){colOpts+='<option value=\"'+escAttr(col)+'\"'+(c.col===col?' selected':'')+'>'+escHtml(col)+'</option>';});"
         "var opOpts='';NF_OPLIST.forEach(function(o){opOpts+='<option value=\"'+o[0]+'\"'+(c.op===o[0]?' selected':'')+'>'+o[1]+'</option>';});"
+        "var vtOpts='';NF_VTYPE.forEach(function(v){vtOpts+='<option value=\"'+v[0]+'\"'+(c.value_type===v[0]?' selected':'')+'>'+v[1]+'</option>';});"
         "var emptyOp=(c.op==='isempty'||c.op==='notempty');"
+        "var showHelp=(!emptyOp&&c.value_type!=='field');"
         "var h='<div class=\"nf-leaf\" data-path=\"'+path+'\">';"
         "h+='<select class=\"nf-col\" onchange=\"nfSetCol(this)\">'+colOpts+'</select>';"
         "h+='<select class=\"nf-op\" onchange=\"nfSetOp(this)\">'+opOpts+'</select>';"
-        "h+='<input class=\"nf-val\" type=\"text\" value=\"'+escAttr(c.value||'')+'\" placeholder=\"值，可填 张* 或 now()\" '+(emptyOp?'disabled':'')+' oninput=\"nfSetVal(this)\" onfocus=\"nfActiveVal=this\">';"
-        "h+='<span class=\"nf-example\">例：张* 或 now()</span>';"
-        "h+='<button type=\"button\" class=\"nf-help-btn\" onclick=\"toggleNestedHelp(this)\" title=\"表达式帮助\">?</button>';"
+        "h+='<select class=\"nf-vtype\" onchange=\"nfSetVType(this)\"'+(emptyOp?' disabled':'')+'>'+vtOpts+'</select>';"
+        "if(emptyOp){h+='<input class=\"nf-val\" type=\"text\" value=\"\" placeholder=\"该操作符无需值\" disabled>';}"
+        "else if(c.value_type==='field'){var fOpts='<option value=\"\">— 选择字段 —</option>';NF_COLS.forEach(function(col){fOpts+='<option value=\"'+escAttr(col)+'\"'+(c.value===col?' selected':'')+'>'+escHtml(col)+'</option>';});"
+        "h+='<select class=\"nf-val\" onchange=\"nfSetVal(this)\">'+fOpts+'</select>';}"
+        "else{h+='<span class=\"nf-valwrap\">';"
+        "h+='<input class=\"nf-val\" type=\"text\" value=\"'+escAttr(c.value||'')+'\" placeholder=\"'+(c.value_type==='expr'?'如 B*2 或 单价*数量':'值，可填 张* 或 now()')+'\" oninput=\"nfSetVal(this)\" onfocus=\"nfActiveVal=this\">';"
+        "if(showHelp){h+='<button type=\"button\" class=\"nf-help-btn\" aria-expanded=\"false\" aria-label=\"值怎么写（表达式帮助）\" title=\"值怎么写\" onclick=\"nfHelpOpen(this)\">ƒx</button>';}"
+        "h+='</span>';}"
+        "var hint=emptyOp?'无需值':(c.value_type==='field'?'选字段':(c.value_type==='expr'?'如 B*2':'字面量'));"
+        "h+='<span class=\"nf-example\">'+hint+'</span>';"
+        "h+='<button type=\"button\" class=\"btn btn-sm btn-ghost nf-copy\" onclick=\"nfCopyNode(this)\" title=\"复制这一行为新规则\">复制一行</button>';"
         "h+='<button type=\"button\" class=\"nf-rm\" onclick=\"nfRemoveNode(this)\" title=\"删除条件\">✕</button>';"
         "h+='</div>';return h;}\n"
         "function nfNodeHtml(node,isRoot,path){"
@@ -1533,18 +1854,28 @@ def build_nested_filter_builder_html(all_columns: list[str], nested_filter=None)
         "function nfSetCol(sel){var n=nfGetNode(sel.closest('[data-path]').dataset.path);n.col=sel.value;nfSyncJson();}\n"
         "function nfSetOp(sel){var n=nfGetNode(sel.closest('[data-path]').dataset.path);n.op=sel.value;"
         "if(n.op==='isempty'||n.op==='notempty'){n.value='';nfRender();}else{nfSyncJson();}}\n"
-        "function nfSetVal(inp){var n=nfGetNode(inp.closest('[data-path]').dataset.path);n.value=inp.value;nfSyncJson();}\n"
-        "function nfAddCond(btn){var n=nfGetNode(btn.closest('[data-path]').dataset.path);n.conditions.push({col:'',op:'contains',value:''});nfRender();}\n"
+        "function nfSetVType(sel){var n=nfGetNode(sel.closest('[data-path]').dataset.path);nfNormLeaf(n);n.value_type=sel.value;if(n.value_type==='field')n.value='';nfRender();}\n"
+        "function nfSetVal(inp){var n=nfGetNode(inp.closest('[data-path]').dataset.path);n.value=inp.value;nfSyncJson();if(typeof nfHelpRefreshPreview==='function')nfHelpRefreshPreview();}\n"
+        "function nfAddCond(btn){var n=nfGetNode(btn.closest('[data-path]').dataset.path);n.conditions.push({col:'',op:'contains',value:'',value_type:'literal'});nfRender();}\n"
         "function nfAddGroup(btn){var n=nfGetNode(btn.closest('[data-path]').dataset.path);n.conditions.push({op:'and',conditions:[]});nfRender();}\n"
+        "function nfCopyNode(btn){var path=btn.closest('[data-path]').dataset.path;if(path==='')return;"
+        "var node=nfGetNode(path);var parentPath=path.indexOf('.')>=0?path.slice(0,path.lastIndexOf('.')):'';"
+        "var parent=nfGetNode(parentPath);if(!parent||!parent.conditions)return;"
+        "parent.conditions.push(JSON.parse(JSON.stringify(node)));nfRender();"
+        "var newPath=parentPath===''?String(parent.conditions.length-1):parentPath+'.'+(parent.conditions.length-1);"
+        "var el=document.querySelector('#nf-tree [data-path=\"'+newPath+'\"]');"
+        "if(el){el.scrollIntoView({block:'nearest'});el.classList.add('nf-copied');"
+        "setTimeout(function(){el.classList.remove('nf-copied');},1200);}}\n"
         "function nfRemoveNode(btn){var el=btn.closest('[data-path]');var path=el.dataset.path;if(path==='')return;"
         "var idx=parseInt(path.slice(path.lastIndexOf('.')+1),10);"
         "var parent=nfGetNode(path.indexOf('.')>=0?path.slice(0,path.lastIndexOf('.')):'');"
         "parent.conditions.splice(idx,1);nfRender();}\n"
         "function nfValidate(){var msg=document.getElementById('nf-msg');var errs=[];"
-        "function walk(node){if(node.op==='and'||node.op==='or'){if(!node.conditions||!node.conditions.length)errs.push('存在空分组，请补充条件');node.conditions.forEach(walk);}"
-        "else{if(!node.col)errs.push('存在未选择列的条件');if(node.op!=='isempty'&&node.op!=='notempty'&&!String(node.value).trim())errs.push('存在未填值的条件');}}"
-        "walk(nfState);if(msg)msg.textContent=errs.join('；');return errs.length?errs.join('；'):null;}\n"
-        "function applyNestedFilter(){var err=nfValidate();if(err){alert('请先修正：'+err);return;}"
+        "function walk(node,isRoot){if(node.op==='and'||node.op==='or'){if(!isRoot&&(!node.conditions||!node.conditions.length))errs.push('存在空分组，请补充条件');(node.conditions||[]).forEach(function(c){walk(c,false);});}"
+        "else{nfNormLeaf(node);if(!node.col)errs.push('存在未选择列的条件');if(node.op!=='isempty'&&node.op!=='notempty'&&!String(node.value).trim()){errs.push(node.value_type==='field'?'存在未选择比较字段的条件':(node.value_type==='expr'?'存在未填写表达式的条件':'存在未填值的条件'));}}}"
+        "walk(nfState,true);if(msg)msg.textContent=errs.join('；');return errs.length?errs.join('；'):null;}\n"
+        "function applyNestedFilter(){if(!nfState.conditions||!nfState.conditions.length){var m=document.getElementById('nf-msg');if(m)m.textContent='';return;}"
+        "var err=nfValidate();if(err){alert('请先修正：'+err);return;}"
         "var ff=document.getElementById('ff');if(!ff){alert('筛选表单不存在');return;}"
         "var inp=ff.querySelector('input[name=\"nested_filter\"]');if(!inp){inp=document.createElement('input');inp.type='hidden';inp.name='nested_filter';ff.appendChild(inp);}"
         "inp.value=JSON.stringify(nfState);ff.submit();}\n"
@@ -1554,10 +1885,11 @@ def build_nested_filter_builder_html(all_columns: list[str], nested_filter=None)
         "function nfLoadFromJson(){var ta=document.getElementById('nf-json');try{var obj=JSON.parse(ta.value);"
         "if(!obj||typeof obj!=='object'||(obj.op!=='and'&&obj.op!=='or'))throw new Error('顶层需为 op:and/or');"
         "nfState=obj;nfRender();}catch(e){alert('JSON 解析失败：'+e.message);}}\n"
-        "function insertExpr(text){if(!nfActiveVal){alert('请先点击要填入的值输入框');return;}"
-        "var el=nfActiveVal;var s=el.selectionStart,e=el.selectionEnd;var v=el.value;"
+        "function insertExpr(text){var el=(typeof nfHelpTarget!=='undefined'&&nfHelpTarget&&nfHelpTarget.closest&&nfHelpTarget.closest('.nf-leaf'))?nfHelpTarget:nfActiveVal;if(!el){alert('请先点击要填入的值输入框');return;}"
+        "var s=el.selectionStart,e=el.selectionEnd;var v=el.value;"
         "el.value=v.slice(0,s)+text+v.slice(e);el.focus();el.selectionStart=el.selectionEnd=s+text.length;"
-        "var n=nfGetNode(el.closest('[data-path]').dataset.path);n.value=el.value;nfSyncJson();}\n"
+        "var n=nfGetNode(el.closest('[data-path]').dataset.path);n.value=el.value;nfSyncJson();"
+        "if(typeof nfHelpRefreshPreview==='function')nfHelpRefreshPreview();}\n"
         "function nfToggleDateForm(kind){nfDateKind=kind;document.getElementById('nf-date-form').style.display='inline-block';}\n"
         "function nfInsertDate(){var n=document.getElementById('nf-date-n').value;var u=document.getElementById('nf-date-u').value;"
         "var text=(nfDateKind==='add'?'date_add':'date_sub')+'(now(),'+n+',\\''+u+'\\')';insertExpr(text);"
@@ -1565,7 +1897,7 @@ def build_nested_filter_builder_html(all_columns: list[str], nested_filter=None)
         "onReady(nfRender);\n"
     )
 
-    help_popup = render_nested_filter_help_popup()
+    help_popup = render_nested_filter_help()
 
     return (
         '<div class="nf-builder" style="margin-bottom:10px;border:1px solid #e2e8f0;'
@@ -1601,10 +1933,9 @@ def build_nested_filter_builder_html(all_columns: list[str], nested_filter=None)
         '.nf-children{margin-left:14px}'
         '.nf-leaf{display:flex;gap:6px;align-items:center;margin:4px 0;flex-wrap:wrap}'
         '.nf-leaf select,.nf-group-head select{padding:3px 6px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px}'
-        '.nf-leaf input.nf-val{padding:3px 6px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px;flex:1;min-width:140px}'
+        '.nf-leaf .nf-vtype{min-width:88px}'
+        '.nf-leaf input.nf-val,.nf-leaf select.nf-val{padding:3px 6px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px;flex:1;min-width:140px}'
         '.nf-example{font-size:11px;color:#94a3b8;white-space:nowrap}'
-        '.nf-help-btn{width:22px;height:22px;border-radius:50%;border:1px solid #cbd5e1;background:#fff;'
-        'color:#475569;font-weight:700;cursor:pointer}'
         '.nf-rm{border:none;background:transparent;color:#b91c1c;cursor:pointer;font-size:13px}'
         '</style>'
         '<script>' + js + '</script>'
@@ -2965,60 +3296,108 @@ def build_category_manage_section_html(all_cats, cat_tree,
                                        total_reports: int = None) -> str:
     """渲染分类管理区块（分类树 + 排序 + CRUD，纯数据 → HTML，无 DB 调用）
 
-    ui-redesign R2-A：左树按已确认原型改为 flex 行——图标 + 名称 + 报表数角标 +
-    ghost 操作（✎↑↓✕，悬停提亮）；子分类包 .kids 容器逐级缩进。
-    行点击 = 右侧定位（catTreeLocate，BUG-3），折叠由独立箭头 .cat-expand
-    （toggleCatKids）承担；不再使用 ├─ 文本引导线。
-    config-reports-merge：区块整体可折叠
-    （localStorage 记忆折叠状态，标题栏按钮折叠时仍可见）。
-    确认稿 r3：树顶渲染「全部报表 N」静态高亮首行（total_reports=全量报表数，
-    None 时不渲染，向后兼容）；左树头部收敛为「折叠标题 + 仅新增分类」单行形态
-    （新增报表入口保留在页头与未分类区，show_report_add 参数保留仅作签名兼容）。
+    方案 A（2026-11-16）：左栏可拖拽分栏配合树行结构收敛——
+    12px/级缩进、3 级封顶（.kids.cap）、深层两行名称 + 路径提示，
+    行内操作收敛为单一 ⋯ 菜单（上移/下移/编辑/新增子分类/移动到/删除）。
+    行点击 = 右侧定位（catTreeLocate，BUG-3），折叠由独立箭头 .cat-expand 承担。
     """
     counts = report_counts or {}
 
-    def _render_cat_item(cat, has_children):
+    def _render_cat_item(cat, has_children, depth, parent_path):
         siblings = [c for c in all_cats if c.get("parent_id") == cat.get("parent_id")]
         idx = next((i for i, c in enumerate(siblings) if c["id"] == cat["id"]), -1)
-        n = len(siblings)
-        move_btns = build_move_buttons_html(cat["id"], "categories", idx, n)
-        count = counts.get(cat["id"])
+        n_sib = len(siblings)
+        cid = cat["id"]
+        raw_name = cat["name"]
+        name = _escape(raw_name)
+        path = list(parent_path) + [raw_name]
+        full_path = " / ".join(path)
+        full_path_esc = _escape(full_path)
+        parent_path_text = " / ".join(path[:-1])
+        parent_path_esc = _escape(parent_path_text)
+
+        count = counts.get(cid)
         count_html = f'<span class="cnt">{count}</span>' if count else ""
-        # BUG-3：data-target 指向右栏对应分组区块 id；行点击走 catTreeLocate 定位
-        # 而不是折叠。折叠能力保留在独立箭头 .cat-expand 上（只对含有子级的行渲染）。
-        row_attrs = f' data-target="cat-block-{cat["id"]}"'
+
+        row_classes = "cat"
+        if depth >= 3:
+            row_classes += " deep"
+        row_attrs = (f' class="{row_classes}" data-id="{cid}"'
+                     f' data-target="cat-block-{cid}"'
+                     f' data-depth="{depth}"'
+                     f' data-path="{full_path_esc}"'
+                     f' data-name="{name}"'
+                     f' onclick="toggleCatNode(event,this)"')
         if has_children:
-            row_attrs += f' data-kids="cat-kids-{cat["id"]}"'
-        row_attrs += ' onclick="toggleCatNode(event,this)"'
-        name = _escape(cat["name"])
-        edit_btn = _link_btn(f"/config/categories/{cat['id']}/edit", "✎",
-                             "btn btn-ghost btn-sm btn-icon", title="编辑")
-        del_btn = build_delete_form_html(
-            f"/config/categories/{cat['id']}/delete",
-            f"确定删除分类 {cat['name']}？分类下的报表和子分类将变为未分类。",
-            indent=2, label="✕", btn_title="删除")
-        expand_btn = (
-            '<button type="button" class="cat-expand" aria-expanded="true"'
-            ' onclick="toggleCatKids(event,this)" title="折叠/展开子分类">'
-            '<span class="chev">\u25be</span></button>' if has_children else '<span class="cat-expand-space"></span>')
-        return f"""<div class="cat"{row_attrs}>
+            row_attrs += f' data-kids="cat-kids-{cid}"'
+
+        if has_children:
+            expand_btn = (
+                '<button type="button" class="cat-expand" aria-expanded="true"'
+                f' data-kids="cat-kids-{cid}" onclick="toggleCatKids(event,this)" title="折叠/展开子分类">'
+                '<span class="chev">\u25be</span></button>')
+        else:
+            expand_btn = '<span class="cat-expand-space"></span>'
+
+        # 名称与深层路径提示（3 级封顶：depth>=3）
+        name_html = f'<span class="nm-wrap"><span class="nm" title="{full_path_esc}">{name}</span>'
+        if depth >= 3 and parent_path_text:
+            name_html += f'<span class="cat-path" title="{parent_path_esc}">{parent_path_esc}</span>'
+        name_html += '</span>'
+
+        # 操作：行内仅 ⋯，实际动作（含隐藏表单）挂在 data 上/隐藏容器中
+        edit_href = f"/config/categories/{cid}/edit"
+        add_child_href = f"/config/categories/add?parent_id={cid}"
+        hidden_forms = ""
+        move_up_id = ""
+        move_down_id = ""
+        if idx > 0:
+            move_up_id = f"cat-mvup-{cid}"
+            hidden_forms += (
+                f'<form id="{move_up_id}" method="post" action="/config/categories/{cid}/move-up" '
+                f'class="cat-action-form" hidden></form>')
+        if idx < n_sib - 1:
+            move_down_id = f"cat-mvdn-{cid}"
+            hidden_forms += (
+                f'<form id="{move_down_id}" method="post" action="/config/categories/{cid}/move-down" '
+                f'class="cat-action-form" hidden></form>')
+        del_form_id = f"cat-del-{cid}"
+        del_confirm = f"确定删除分类 {raw_name}？分类下的报表和子分类将变为未分类。"
+        hidden_forms += (
+            f'<form id="{del_form_id}" method="post" action="/config/categories/{cid}/delete" '
+            f'class="cat-action-form" hidden '
+            f'onsubmit="return confirm(\'{_escape(_js_str(del_confirm))}\')"></form>')
+
+        more_btn = (
+            '<button type="button" class="cat-more" data-cat-more="1"'
+            f' data-edit-href="{_escape(edit_href)}"'
+            f' data-add-href="{_escape(add_child_href)}"'
+            f' data-move-up="{move_up_id}"'
+            f' data-move-down="{move_down_id}"'
+            f' data-delete-form="{del_form_id}"'
+            ' title="更多操作" aria-haspopup="menu">⋯</button>')
+
+        return f"""<div{row_attrs}>
   {expand_btn}
   <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
-  <span class="nm" title="{name}">{name}</span>
-  <span class="ops">
-    {move_btns}{edit_btn}{del_btn}
-  </span>
+  {name_html}
   {count_html}
+  <span class="ops">{more_btn}</span>
+  {hidden_forms}
 </div>"""
 
-    def _render_tree(nodes):
+    def _render_tree(nodes, depth=0, parent_path=None):
+        if parent_path is None:
+            parent_path = []
         html = ""
         for node in nodes:
             children = node.get("children") or []
-            html += _render_cat_item(node, bool(children))
+            cur_path = list(parent_path) + [node["name"]]
+            html += _render_cat_item(node, bool(children), depth, parent_path)
             if children:
-                html += (f'<div class="kids on" id="cat-kids-{node["id"]}">'
-                         f'{_render_tree(children)}</div>')
+                cap_cls = " cap" if depth >= 2 else ""
+                html += (f'<div class="kids on{cap_cls}" id="cat-kids-{node["id"]}">'
+                         f'{_render_tree(children, depth + 1, cur_path)}</div>')
         return html
 
     cat_list_html = _render_tree(cat_tree)
@@ -3028,17 +3407,23 @@ def build_category_manage_section_html(all_cats, cat_tree,
 
     report_add_btn = (_link_btn("/config/reports/add", "新增报表", "btn btn-ghost btn-sm")
                       if show_report_add else "")
-    # 确认稿 r3：树顶「全部报表 N」静态高亮首行（列表 SVG 图标，沿用 R2-A 图标体系）
+    # 「全部报表」首行：保持定位能力，结构与树行对齐（无 ⋯/无子级）
     all_row = ""
     if total_reports is not None:
-        # 「全部报表」同样参与定位（交互统一）：定位到右侧首个分组。
-        all_row = ('<div class="cat active" aria-current="true" data-target="cat-block-all"'
+        all_row = ('<div class="cat active" aria-current="true" data-id="all" data-target="cat-block-all"'
+                   ' data-depth="-1" data-path="全部报表" data-name="全部报表"'
                    ' onclick="toggleCatNode(event,this)" role="button" tabindex="0">'
+                   '<span class="cat-expand-space"></span>'
                    '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
                    'stroke-width="1.5" aria-hidden="true">'
                    '<line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/>'
                    '<line x1="4" y1="17" x2="20" y2="17"/></svg>'
-                   f'<span class="nm">全部报表</span><span class="cnt">{total_reports}</span></div>')
+                   '<span class="nm-wrap"><span class="nm">全部报表</span></span>'
+                   f'<span class="cnt">{total_reports}</span>'
+                   '</div>')
+
+    # 树内容带 id 供 JS 复制到移动端弹层（全树保留，不做钻取）
+    # ⋯ 操作菜单在页面级挂载（避免移动端 #cat-tree-panel 隐藏导致不可见）
     return f"""<div class="section" id="sec-categories">
 <div class="section-title">
   <button type="button" id="cat-tree-toggle" class="btn btn-ghost btn-sm tree-toggle"
@@ -3048,7 +3433,7 @@ def build_category_manage_section_html(all_cats, cat_tree,
   </span>
 </div>
 <div id="cat-tree-content">
-<div class="tree" role="tree">
+<div class="tree" id="cat-tree" role="tree" data-cat-tree-source="1">
   {all_row}
   {cat_list_html}
 </div>
@@ -3774,7 +4159,9 @@ def build_api_endpoint_form_html(report_id: int, report_name: str,
                                  result_count: int = 1,
                                  endpoint_id: int = None,
                                  is_edit: bool = None,
-                                 api_keys: list = None) -> str:
+                                 api_keys: list = None,
+                                 reports: list = None,
+                                 selected_report_id: int = None) -> str:
     """
     渲染 API 端点编辑/新增表单。
 
@@ -3787,9 +4174,15 @@ def build_api_endpoint_form_html(report_id: int, report_name: str,
         result_count: 结果集估算数量
         endpoint_id: 端点 ID（决定 action_url）
         is_edit: 表单模式（None 时按 endpoint 是否为 None 判定）
+        api_keys: 编辑态 API Key 列表
+        reports: 全部报表 [{id, name}]，用于「关联报表」下拉；None 时只显示
+                 当前报表文本（兼容仅传单报表的直调场景）
+        selected_report_id: 下拉选中项（默认 report_id）
     """
     if is_edit is None:
         is_edit = endpoint is not None
+    if selected_report_id is None:
+        selected_report_id = report_id
     if is_edit:
         ep_id = endpoint_id or (endpoint or {}).get("id")
         action_url = _api_endpoint_url(report_id, ep_id)
@@ -3797,6 +4190,38 @@ def build_api_endpoint_form_html(report_id: int, report_name: str,
     else:
         action_url = f"/config/reports/{report_id}/api_endpoints/new"
         title = "新增 API 接口"
+
+    # 关联报表下拉：选中即二次确认，确认后 GET 重新载入表单（不落库）
+    if reports:
+        report_opts = "".join(
+            f'<option value="{int(r["id"])}"'
+            f'{" selected" if int(r["id"]) == int(selected_report_id) else ""}>'
+            f'{_escape(str(r["name"]))}</option>'
+            for r in reports)
+        report_select_html = (
+            '<label class="span-full">关联报表:'
+            f'<select name="report_id" id="report-id-select"'
+            f' data-current="{int(selected_report_id)}"'
+            f' data-endpoint-id="{endpoint_id or ""}"'
+            ' onchange="onApiReportChange(this)">'
+            + report_opts
+            + '</select>'
+            '<span class="field-hint">切换报表会按新报表重新初始化页面'
+            '（未保存前不写库）</span>'
+            '</label>')
+    else:
+        report_select_html = ""
+
+    # API Key 管理区块始终按接口当前归属报表命中（切换未保存时接口仍在原报表），
+    # 避免切换后 Key 管理请求因「不属于该报表」被拒。
+    key_report_id = int((endpoint or {}).get("report_id") or report_id)
+
+    # 接口当前归属报表（切换未保存时仍为原报表）：供「真实数据预览」确认
+    # 端点归属，避免切换后预览被「不属于该报表」误拒。
+    origin_report_html = (
+        f'<input type="hidden" name="original_report_id" '
+        f'value="{int(endpoint["report_id"])}">'
+        if endpoint and endpoint.get("report_id") else "")
 
     flash_html = build_flash_html(flash) if flash else ""
 
@@ -3876,7 +4301,7 @@ def build_api_endpoint_form_html(report_id: int, report_name: str,
     if is_edit and endpoint_id:
         api_key_block_html = ""
         key_manage_extra = build_api_key_manage_html(
-            api_keys or [], report_id, endpoint_id)
+            api_keys or [], key_report_id, endpoint_id)
     else:
         api_key_block_html = (
             '<div class="flash-warn span-full" style="margin-bottom:16px;padding:10px 14px;'
@@ -3906,6 +4331,8 @@ def build_api_endpoint_form_html(report_id: int, report_name: str,
   <div>
   <div class="card">
   <div class="card-head"><div class="form-section">① 基本信息</div></div>
+  {report_select_html}
+  {origin_report_html}
   <label>接口名称: <input type="text" name="name" value="{name}" required
     placeholder="例如: 客户数据 API"></label>
 
@@ -3948,6 +4375,19 @@ def build_api_endpoint_form_html(report_id: int, report_name: str,
     display.textContent = buildApiUrl('/api/' + path, 'base');
     updateFetchAllUrl();
     updateStaticUrl();
+  }}
+  function onApiReportChange(sel) {{
+    var current = sel.getAttribute('data-current');
+    if (!current || sel.value === current) return;
+    var target = sel.options[sel.selectedIndex].text;
+    var msg = '切换关联报表会丢弃当前页面已填写的报表相关配置'
+      + '（筛选/排序/字段/结果集/JSON 模板），并按新报表重新载入页面。\\n\\n'
+      + '在点击「保存」或「保存并关闭」前不会写入数据库。\\n\\n'
+      + '确定切换到报表「' + target + '」？';
+    if (!window.confirm(msg)) {{ sel.value = current; return; }}
+    var eid = sel.getAttribute('data-endpoint-id');
+    window.location.href = '/config/reports/' + encodeURIComponent(sel.value)
+      + '/api_endpoints/' + (eid ? encodeURIComponent(eid) + '/edit' : 'new');
   }}
   function updateFetchAllUrl() {{
     var input = document.getElementById('url-path-input');
@@ -4358,7 +4798,7 @@ def render_audit_page(
     total_pages = max(1, (total + page_size - 1) // page_size)
     selected_type = filters.get("type", "")
     type_options = {"": "全部类型", "operation": "操作日志", "web_access": "页面访问",
-                    "api": "API 调用", "scheduler": "定时任务"}
+                    "api": "API 调用", "scheduler": "定时任务", "cors": "CORS 拦截"}
     type_html = ""
     for val, label in type_options.items():
         sel = ' selected' if val == selected_type else ''
@@ -4382,7 +4822,7 @@ def render_audit_page(
     </tr></thead>"""
 
     type_labels = {"operation": "操作", "web_access": "页面", "api": "API",
-                   "scheduler": "定时"}
+                   "scheduler": "定时", "cors": "CORS"}
     rows_html = ""
     for r in rows:
         rtype = r.get("type", "")
@@ -4432,6 +4872,19 @@ def render_audit_page(
                     detail_parts.append(f"错误: {html_mod.escape(str(err)[:100])}")
                 if av.get("policy") == "skip" and "missed_at" in av:
                     detail_parts.append("跳过（推进到下次计划）")
+        elif rtype == "cors":
+            origin = entity_name
+            reason = action
+            if origin:
+                detail_parts.append(f"域名: {origin}")
+            if ip:
+                detail_parts.append(f"IP: {ip}")
+            if reason:
+                detail_parts.append(f"原因: {reason}")
+            if http_method or http_path:
+                detail_parts.append(f"请求: {http_method} {http_path}".strip())
+            if http_status:
+                detail_parts.append(f"状态: {http_status}")
         elif rtype in ("web_access", "api"):
             detail_parts.append(f"{http_method} {http_path}")
             if http_status:
@@ -4480,6 +4933,7 @@ def render_audit_page(
     .audit-type-web_access { background:#dbeafe; color:#1e40af; }
     .audit-type-api { background:#d1fae5; color:#065f46; }
     .audit-type-scheduler { background:#fef3c7; color:#92400e; }
+    .audit-type-cors { background:#fee2e2; color:#991b1b; }
     .date-shortcuts { display:flex; gap:4px; align-items:flex-end; }
     .audit-actions { display:flex; gap:10px; margin-bottom:16px; }
     .audit-info { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-size:14px; color:#64748b; }

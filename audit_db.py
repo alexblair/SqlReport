@@ -1,11 +1,12 @@
 """
 audit_db.py — 审计数据库模块
 
-管理独立的 audit.db，存储四种类型的审计日志：
+管理独立的 audit.db，存储五种类型的审计日志：
   - operation: 用户对配置的 CRUD 操作（连接池/用户/报表/分类）
   - scheduler: 定时任务执行情况（scheduled_run / scheduled_skip / scheduled_misfire）
   - web_access: 用户页面访问
   - api: API 端点调用
+  - cors: CORS 拦截诊断日志（仅记录被拦截的请求）
 
 提供插入、分页查询、筛选、统计、删除、导出功能。
 """
@@ -161,7 +162,7 @@ def insert_audit_log(
     """插入一条审计日志，返回自增 id。
 
     参数：
-      type — 审计类型（'operation' / 'scheduler' / 'web_access' / 'api'）
+      type — 审计类型（'operation' / 'scheduler' / 'web_access' / 'api' / 'cors'）
       before_value / after_value — dict 或 JSON 字符串，自动序列化
       request_body — 字符串（WEB/API 请求的完整内容）
       timestamp — ISO 8601 格式，缺省时自动填充当前时间

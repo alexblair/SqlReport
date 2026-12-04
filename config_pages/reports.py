@@ -419,6 +419,10 @@ def render_reports_page(conn, flash: str = None) -> str:
             + '<h1>报表配置</h1>'
             + '<div class="sub">报表管理 · 左栏分类树，右栏报表列表；勾选行后浮出批量操作</div>'
             + '</div><div class="actions">'
+            # 移动端：打开分类弹层（全树保留），桌面由左栏承担
+            + '<button type="button" class="btn btn-secondary cat-sheet-open" id="cat-sheet-open"'
+            + ' aria-haspopup="dialog" aria-expanded="false"'
+            + ' onclick="openCatSheet()">分类</button>'
             # 确认稿 r3：列表/卡片全局开关（作用于全部层级；默认列表、localStorage 记忆）
             # 复用公共 .segment 分段控件（_COMMON_CSS），不另起一套
             + '<div class="segment" id="rpt-view-seg" role="group" aria-label="视图切换">'
@@ -432,10 +436,30 @@ def render_reports_page(conn, flash: str = None) -> str:
             + '</div></div>'
             + flash_html
             + build_config_filter_box_html()
-            + '<div id="sec-reports"><div class="split">'
-            + '<aside class="card">' + manage_html + '</aside>'
-            + '<div>' + tables_html + '</div>'
+            + '<div id="sec-reports"><div class="split split-resizable" id="reports-split" data-split-key="config-reports">'
+            + '<aside class="card" id="cat-tree-panel">' + manage_html + '</aside>'
+            + '<div class="split-resizer" id="reports-split-resizer" role="separator" tabindex="0"'
+            + ' aria-orientation="vertical" aria-label="调整分类栏宽度"'
+            + ' aria-valuemin="220" aria-valuemax="420" aria-valuenow="300"></div>'
+            + '<div class="split-main">' + tables_html + '</div>'
             + '</div></div>'
+            # 移动端分类弹层（全树，非钻取；内容由 JS 从 #cat-tree 同步）
+            + '<div class="cat-sheet-backdrop" id="cat-sheet-backdrop" onclick="closeCatSheet()"></div>'
+            + '<section class="cat-sheet" id="cat-sheet" role="dialog" aria-modal="true"'
+            + ' aria-label="报表分类" aria-hidden="true">'
+            + '<div class="cat-sheet-head">'
+            + '<h2>报表分类</h2>'
+            + '<span class="cat-sheet-path" id="cat-sheet-path">全部报表</span>'
+            + '<button type="button" class="cat-sheet-close" onclick="closeCatSheet()" aria-label="关闭">✕</button>'
+            + '</div>'
+            + '<div class="cat-sheet-body" id="cat-sheet-body"></div>'
+            + '<div class="cat-sheet-foot">'
+            + '<a class="btn btn-secondary" href="/config/categories/add">新增分类</a>'
+            + '<button type="button" class="btn btn-secondary" onclick="closeCatSheet()">关闭</button>'
+            + '</div>'
+            + '</section>'
+            # 分类 ⋯ 操作菜单：挂在页面级，避免移动端 #cat-tree-panel 隐藏时不可见
+            + '<div id="cat-action-menu" class="action-menu" role="menu" aria-label="分类操作"></div>'
             + render_page_footer())
 
 

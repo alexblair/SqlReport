@@ -1967,14 +1967,15 @@ def _CACHE_AFFECTING_ENDPOINT_FIELDS() -> frozenset:
     展示，变更不应触发失效重建。
     """
     return frozenset((
-        "name", "url_path", "output_format", "columns", "filters", "sorts",
-        "nested_filter", "row_limit", "api_key", "allowed_origins", "enabled",
-        "result_mode", "result_index", "allow_fetch_all", "static_cache",
-        "json_no_quotes", "smart_quote_flags", "json_template",
+        "report_id", "name", "url_path", "output_format", "columns", "filters",
+        "sorts", "nested_filter", "row_limit", "api_key", "allowed_origins",
+        "enabled", "result_mode", "result_index", "allow_fetch_all",
+        "static_cache", "json_no_quotes", "smart_quote_flags", "json_template",
     ))
 
 
 def update_api_endpoint(conn, endpoint_id: int,
+                        report_id: int = _UNSET,
                         name: str = _UNSET, url_path: str = _UNSET,
                         output_format: str = _UNSET,
                         columns: str = _UNSET, filters: str = _UNSET,
@@ -1997,10 +1998,16 @@ def update_api_endpoint(conn, endpoint_id: int,
 
     使用 _UNSET 哨兵而非 None 作为默认值，使得调用方可以显式传入 None
     来表示"将此字段设为 NULL"。不传此参数则跳过更新。
+
+    report_id: 迁移接口归属报表（关联报表切换保存时）；变更即视为缓存
+               影响字段，删除静态缓存文件（见 _CACHE_AFFECTING_ENDPOINT_FIELDS）。
     """
     before = get_api_endpoint(conn, endpoint_id)
     sets = []
     params = []
+    if report_id is not _UNSET:
+        sets.append("report_id=?")
+        params.append(report_id)
     if name is not _UNSET:
         sets.append("name=?")
         params.append(name)

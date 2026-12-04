@@ -12,7 +12,7 @@
 
 | 事实 | 证据 |
 |------|------|
-| 由全局安装的 superpowers 技能 `subagent-driven-development`（SDD）生成 | `/root/.dsh/skills/subagent-driven-development/SKILL.md` §workspace |
+| 由当时全局安装的流程技能 `subagent-driven-development`（SDD，现已卸载）生成 | 历史路径 `/root/.dsh/skills/subagent-driven-development/SKILL.md` §workspace（仅成因记录） |
 | 路径 `.superpowers/sdd/<plan-basename>/` **硬编码在技能脚本内** | `scripts/sdd-workspace:46` → `base="$root/.superpowers/sdd"`；`scripts/task-brief:7`、`scripts/review-package:8` 同源 |
 | **无环境变量或配置可改**该路径（脚本不读任何 `SDD_*`/`SUPERPOWERS_*`） | `grep -n "SDD_\|SUPERPOWERS_\|getenv" sdd-workspace` → 无命中 |
 | 设计上就不入 git：脚本自写 `.superpowers/sdd/.gitignore`（内容仅 `*`） | `scripts/sdd-workspace` 末段 `printf '*\n' > "$base/.gitignore"` |

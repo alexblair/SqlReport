@@ -30,6 +30,46 @@ def _estimate_result_count(sql_query: str) -> int:
     return max(count, 1)
 
 
+# 切换关联报表（尚未保存）时重置的报表相关配置：规则/模板/结果集模式与索引
+# 均以报表 SQL 与结果集为基准，跨报表沿用会指向不存在的列或结果集。
+_REPORT_DEPENDENT_RESET = {
+    "columns": None,
+    "filters": None,
+    "sorts": None,
+    "nested_filter": None,
+    "result_mode": "single",
+    "result_index": 0,
+    "json_template": None,
+}
+
+
+def _reset_endpoint_for_report(endpoint: dict) -> dict:
+    """构造「切换关联报表后」的表单初值。
+
+    保留接口身份（id/name/url_path）与通用设置（格式/缓存/CORS/行数等），
+    只重置依赖报表 SQL 的规则、模板与结果集配置。全程不落库。
+    """
+    tmp = dict(endpoint)
+    tmp.update(_REPORT_DEPENDENT_RESET)
+    return tmp
+
+
+def _target_report_id(conn, data: dict, fallback_report_id: int) -> int:
+    """从表单读取目标关联报表 ID。
+
+    缺省、非法或报表不存在时回退到路径中的报表 ID（兼容旧表单/直连 POST）。
+    """
+    raw = str(data.get("report_id") or "").strip()
+    if raw:
+        try:
+            rid = int(raw)
+        except (TypeError, ValueError):
+            rid = None
+        if rid and config_db.get_report(conn, rid):
+            return rid
+    return fallback_report_id
+
+
 def render_api_endpoint_form_page(conn, report_id: int,
                                    endpoint_id: int = None,
                                    flash: str = None,
@@ -44,9 +84,15 @@ def render_api_endpoint_form_page(conn, report_id: int,
     if not report:
         return config.render_overview(conn, flash="错误: 报表不存在")
     if endpoint is None:
-        endpoint = db.get_api_endpoint(conn, endpoint_id) if endpoint_id else None
-    if endpoint_id and not endpoint:
-        return config.render_overview(conn, flash="错误: API 接口不存在")
+        stored = db.get_api_endpoint(conn, endpoint_id) if endpoint_id else None
+        if endpoint_id and not stored:
+            return config.render_overview(conn, flash="错误: API 接口不存在")
+        # 表单路径的报表与接口当前归属不一致 = 用户已切换关联报表但未保存：
+        # 以新报表初始化页面，报表相关配置重置（身份/通用设置保留），不落库。
+        if stored and int(stored.get("report_id") or 0) != int(report_id):
+            endpoint = _reset_endpoint_for_report(stored)
+        else:
+            endpoint = stored
 
     result_names_raw = (report.get("result_names") or "").strip()
     result_names_list = parse_result_names(result_names_raw)
@@ -54,6 +100,9 @@ def render_api_endpoint_form_page(conn, report_id: int,
 
     # 编辑态查询该端点的 API Key 列表（多 key 管理区块）
     api_keys = config_db.list_api_keys(conn, endpoint_id) if endpoint_id else []
+
+    # 关联报表下拉：全部报表 + 当前选中项（未保存的切换也在此高亮）
+    reports = config_db.get_all_reports(conn)
 
     return (render_page_header(title="SqlReport - API 接口", active_nav="api",
                                 extra_css=config._CONFIG_EXTRA_CSS)
@@ -63,7 +112,9 @@ def render_api_endpoint_form_page(conn, report_id: int,
                                             result_count=result_count,
                                             endpoint_id=endpoint_id,
                                             is_edit=is_edit,
-                                            api_keys=api_keys)
+                                            api_keys=api_keys,
+                                            reports=reports,
+                                            selected_report_id=report_id)
             + render_page_footer())
 
 
@@ -88,7 +139,8 @@ def _validate_json_template(raw: str, result_mode: str,
     return None if ok else err
 
 
-def _endpoint_from_form(data: dict, url_path: str, result_mode: str) -> dict:
+def _endpoint_from_form(data: dict, url_path: str, result_mode: str,
+                        report_id: int = None) -> dict:
     """从表单数据构造临时端点 dict（保存失败时表单回显用户原输入）。"""
     try:
         columns, filters_str, sorts_str, nested_filter_str = config._parse_rule_json(data.get("rule_json", ""))
@@ -98,6 +150,7 @@ def _endpoint_from_form(data: dict, url_path: str, result_mode: str) -> dict:
         sorts_str = ""
         nested_filter_str = ""
     return {
+        "report_id": report_id,
         "name": data.get("name", ""),
         "description": data.get("description", "") or "",
         "url_path": url_path,
@@ -217,6 +270,8 @@ def handle_api_endpoint_add(conn, report_id: int,
                              form_body: str, session_user=None) -> tuple[int, str]:
     """处理新增 API 端点表单提交"""
     data = config._parse_form_data(form_body)
+    # 关联报表可随表单一并提交（列表页/表单内下拉切换）；未提交时用路径报表
+    report_id = _target_report_id(conn, data, report_id)
     try:
         pf = _parse_endpoint_form(data)
         tpl_err = _validate_json_template(
@@ -225,7 +280,8 @@ def handle_api_endpoint_add(conn, report_id: int,
         if tpl_err:
             return 200, render_api_endpoint_form_page(
                 conn, report_id,
-                endpoint=_endpoint_from_form(data, pf["url_path"], pf["result_mode"]),
+                endpoint=_endpoint_from_form(data, pf["url_path"], pf["result_mode"],
+                                             report_id),
                 is_edit=False,
                 flash=f"错误: JSON 输出模板无效: {tpl_err}")
         eid = db.add_api_endpoint(
@@ -268,7 +324,8 @@ def handle_api_endpoint_add(conn, report_id: int,
             conn, report_id,
             endpoint=_endpoint_from_form(data,
                                          config._normalize_api_url_path(data.get("url_path", "")),
-                                         data.get("result_mode", "single")),
+                                         data.get("result_mode", "single"),
+                                         report_id),
             is_edit=False,
             flash=f"错误: {err_msg}")
 
@@ -277,19 +334,26 @@ def handle_api_endpoint_edit(conn, report_id: int, endpoint_id: int,
                               form_body: str, session_user=None) -> tuple[int, str]:
     """处理编辑 API 端点表单提交"""
     data = config._parse_form_data(form_body)
+    stored_report_id = report_id
     try:
         endpoint = db.get_api_endpoint(conn, endpoint_id)
         if not endpoint:
             return 302, "/config?flash=错误: API 接口不存在"
+        stored_report_id = int(endpoint.get("report_id") or report_id)
+        # 关联报表可随表单切换；保存时迁移接口归属（report_id 更新）
+        target_report_id = _target_report_id(conn, data, report_id)
         pf = _parse_endpoint_form(data)
         tpl_err = _validate_json_template(
             pf["template_raw"], pf["result_mode"],
             smart_quote_flags=pf["smart_quote_flags"])
         if tpl_err:
-            tmp = _endpoint_from_form(data, pf["url_path"], pf["result_mode"])
+            tmp = _endpoint_from_form(data, pf["url_path"], pf["result_mode"],
+                                      target_report_id)
             tmp["id"] = endpoint_id
+            # Key 管理区块按接口当前归属报表渲染（切换未保存时仍在原报表）
+            tmp["report_id"] = stored_report_id
             return 200, render_api_endpoint_form_page(
-                conn, report_id, endpoint_id, endpoint=tmp, is_edit=True,
+                conn, target_report_id, endpoint_id, endpoint=tmp, is_edit=True,
                 flash=f"错误: JSON 输出模板无效: {tpl_err}")
         update_kwargs = dict(
             name=pf["name"],
@@ -311,24 +375,30 @@ def handle_api_endpoint_edit(conn, report_id: int, endpoint_id: int,
             description=pf["description"],
             session_user=session_user,
         )
+        if int(endpoint.get("report_id") or 0) != target_report_id:
+            update_kwargs["report_id"] = target_report_id
         if pf["output_format"] != "csv":
             update_kwargs["json_template"] = pf["template_raw"] or None
         ok = db.update_api_endpoint(conn, endpoint_id, **update_kwargs)
         if ok:
             return config._save_or_render(
                 data, render_api_endpoint_form_page,
-                (conn, report_id, endpoint_id), {},
+                (conn, target_report_id, endpoint_id), {},
                 success_flash=f"API 接口 {pf['name']} 已更新",
-                redirect_url=f"/config/reports/{report_id}/edit")
+                redirect_url=f"/config/reports/{target_report_id}/edit")
         return 302, "/config?flash=错误: 更新失败"
     except Exception as e:
         err_msg = _endpoint_unique_error(str(e), data.get("url_path", ""))
+        target_report_id = _target_report_id(conn, data, report_id)
         tmp = _endpoint_from_form(data,
                                   config._normalize_api_url_path(data.get("url_path", "")),
-                                  data.get("result_mode", "single"))
+                                  data.get("result_mode", "single"),
+                                  target_report_id)
         tmp["id"] = endpoint_id
+        tmp["report_id"] = stored_report_id
         return 200, render_api_endpoint_form_page(
-            conn, report_id, endpoint_id, endpoint=tmp, is_edit=True,
+            conn, target_report_id, endpoint_id,
+            endpoint=tmp, is_edit=True,
             flash=f"错误: {err_msg}")
 
 
@@ -371,12 +441,21 @@ def handle_api_endpoint_preview(conn, report_id: int, endpoint_id: int,
     endpoint = config_db.get_api_endpoint(conn, endpoint_id)
     if not endpoint:
         return fail("API 接口不存在")
-    if int(endpoint.get("report_id", 0)) != report_id:
+    data = config._parse_form_data(form_body or "")
+    # 切换关联报表尚未保存时，预览按表单选择的目标报表执行（不落库）
+    target_report_id = _target_report_id(conn, data, report_id)
+    allowed_reports = {int(report_id), int(target_report_id)}
+    origin_raw = str(data.get("original_report_id") or "").strip()
+    if origin_raw:
+        try:
+            allowed_reports.add(int(origin_raw))
+        except (TypeError, ValueError):
+            pass
+    if int(endpoint.get("report_id") or 0) not in allowed_reports:
         return fail("API 接口不属于该报表")
     if endpoint.get("output_format", "json") == "csv":
         return fail("模板仅 JSON 格式支持，CSV 格式下无法预览")
 
-    data = config._parse_form_data(form_body or "")
     result_mode = data.get("result_mode", "single")
     template_raw = data.get("json_template", "") or ""
     smart_quote_flags = int(data.get("smart_quote_flags", 0) or 0)
@@ -387,6 +466,7 @@ def handle_api_endpoint_preview(conn, report_id: int, endpoint_id: int,
 
     # 构造临时端点：表单未保存值覆盖 DB 配置，不落库
     tmp = dict(endpoint)
+    tmp["report_id"] = target_report_id
     tmp["json_template"] = template_raw or None
     tmp["result_mode"] = result_mode
     tmp["result_index"] = int(data.get("result_index", 0) or 0)
@@ -433,19 +513,46 @@ def render_api_endpoints_page(conn, flash: str = None) -> str:
     api_endpoints = db.get_all_api_endpoints(conn)
     flash_html = build_flash_html(flash) if flash else ""
     base_url = app_config.get_server_base_url()
-    # page-head：h1 + 统计 sub + 「+ 新建接口」。接口表单挂在报表下（仅有
-    # /config/reports/{id}/api_endpoints/new 路由），故指向首张报表的新建接口表单；
-    # 无报表时先去新建报表。
+    # page-head：h1 + 统计 sub +「关联报表下拉 + 新建接口」。接口表单挂在
+    # 报表下，按钮跟随下拉选择进入对应报表的新建表单（不再写死首张报表）。
     enabled_n = sum(1 for ep in api_endpoints if int(ep.get("enabled", 1) or 0))
     sc_cfg = static_cache.get_static_cache_config()
     sc_dir = html_mod.escape(str(sc_cfg.get("dir", "static_cache")))
     reports = config_db.get_all_reports(conn)
     if reports:
         new_href = f"/config/reports/{int(reports[0]['id'])}/api_endpoints/new"
-        new_title = ' title="接口表单挂在报表下，进入首张报表的新建接口表单"'
+        report_opts = "".join(
+            f'<option value="{int(r["id"])}">{html_mod.escape(str(r["name"]))}</option>'
+            for r in reports)
+        new_report_picker = (
+            '<select id="new-api-report-select" aria-label="选择新建接口关联的报表" '
+            'style="width:auto;min-width:180px" '
+            'title="选择新接口要关联的报表">' + report_opts + '</select>')
+        new_title = ' title="进入所选报表的新建接口表单"'
     else:
         new_href = "/config/reports/add"
+        new_report_picker = ""
         new_title = ' title="尚无报表：先新建报表，再为其创建接口"'
+    # 列表页下拉：选择报表后更新新建按钮地址；localStorage 记忆上次选择
+    new_picker_js = """
+<script>
+(function(){
+  var sel = document.getElementById('new-api-report-select');
+  var btn = document.getElementById('new-api-endpoint-btn');
+  if (!sel || !btn) return;
+  var KEY = 'sr_new_api_report_id';
+  function apply(v){ btn.setAttribute('href', '/config/reports/' + v + '/api_endpoints/new'); }
+  try {
+    var saved = localStorage.getItem(KEY);
+    if (saved && sel.querySelector('option[value="' + saved + '"]')) sel.value = saved;
+  } catch (e) {}
+  apply(sel.value);
+  sel.addEventListener('change', function(){
+    apply(sel.value);
+    try { localStorage.setItem(KEY, sel.value); } catch (e) {}
+  });
+})();
+</script>""" if reports else ""
     body = (render_page_header(title="SqlReport - API 接口", active_nav="api",
                                extra_css=config._CONFIG_EXTRA_CSS,
                                nav_badges=config._nav_badges(conn))
@@ -456,8 +563,10 @@ def render_api_endpoints_page(conn, flash: str = None) -> str:
                f'{len(api_endpoints)} 个接口（{enabled_n} 启用） · '
                f'静态缓存目录 {sc_dir}/api</div>')
             + '</div><div class="actions">'
-            + f'<a class="btn btn-primary" href="{new_href}"{new_title}>+ 新建接口</a>'
+            + new_report_picker
+            + f'<a class="btn btn-primary" id="new-api-endpoint-btn" href="{new_href}"{new_title}>+ 新建接口</a>'
             + '</div></div>'
+            + new_picker_js
             + build_api_endpoints_list_html(api_endpoints, show_report_name=True,
                                             base_url=base_url,
                                             key_counts=config_db.get_api_key_counts(conn))

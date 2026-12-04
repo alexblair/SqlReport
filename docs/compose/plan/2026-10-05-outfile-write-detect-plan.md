@@ -1,6 +1,6 @@
 # `SELECT … INTO OUTFILE` / `DUMPFILE` 写判定缺口修复 + 项目收尾 实施计划
 
-> **给执行代理**：逐任务勾选（`- [x]`）。可用 executing-plans 或 subagent-driven-development。
+> **给执行代理**：按本仓库 `AGENTS.md` 与 `docs/compose/knowledge/09-agent-workflow.md` 逐任务实施并勾选（`- [x]`）；可按需拆分子代理并复核，或在本会话内自行实施。
 > **禁止**创建 `docs/superpowers/`（AGENTS §3）。
 >
 > 状态: 已完成

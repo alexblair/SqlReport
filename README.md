@@ -68,12 +68,14 @@ It is built for people who write SQL — developers, ops engineers, data enginee
 | **User Management** | Multi-user support with salted PBKDF2-SHA-256 password hashing |
 | **Report Configuration** | Custom SQL, bind pool, page size, memo, category; with copy support |
 | **Category Tree** | Unlimited depth categories, tree-indented display, reorder/add/rename/delete |
+| **Report Tree Layout** | Resizable left category pane (220–420 px, remembered per page), 12 px per-level indent capped after level 3, deep rows show the full path; on PC the right pane scrolls independently while the header and tree stay fixed; on mobile the full tree opens in a bottom sheet with a `⋯` action menu |
 | **Batch Operations** | Batch delete reports, batch update cache/pool/category, select all/deselect per category |
 | **SQL Formatter & Preview** | One-click SQL formatting, toggle syntax-highlighted preview, live-preview unsaved SQL |
 | **Paginated Tables** | In-memory pagination with total pages and page jump |
 | **Sticky Table Header** | Column header stays fixed at the top of the table container while scrolling long result sets, so column names remain visible |
 | **Multi-column Sorting** | Click column headers, multi-column combo sort with management panel |
-| **Multi-field Filtering** | 10 operators (contains/not-contains/eq/neq/gt/lt/gte/lte/is-empty/not-empty); values support `*` wildcard, comma multi-value (OR), `\` escaping — one shared syntax across report/export/API/audit pages |
+| **Multi-field Filtering** | 10 operators (contains/not-contains/eq/neq/gt/lt/gte/lte/is-empty/not-empty); values support `*` wildcard, comma multi-value (OR), `\` escaping — one shared syntax across report/export/API/audit pages; numeric, date and date-time comparison (non-zero-padded datetimes such as `2021-01-01 0:0:0` accepted) |
+| **Nested Filter Builder** | Rule-tab visual AND/OR tree with unlimited nesting and 10 operators; value types literal / another field / safe expression (`B*2`, `单价*数量`); copy-row, per-operator "how to write the value" help (PC popover / touch sheet), date-time comparison; applying an empty builder is a no-op (no error, rules untouched) |
 | **Column Settings** | Drag-and-drop column reorder, show/hide fields |
 | **CSV Export** | Full dataset export with UTF-8 BOM for Excel compatibility |
 | **JSON Export** | JSON format export with optional smart no-quotes panel (decimal numbers / scientific notation / thousands-separated numbers) — output always stays valid JSON |
@@ -81,6 +83,7 @@ It is built for people who write SQL — developers, ops engineers, data enginee
 | **ZIP Compression** | Package export results as ZIP archive |
 | **Multi Result Sets** | One multi-statement SQL returns several result sets, each in its own tab with independent filter/sort state |
 | **Report-as-API** | Publish any report as an HTTP API: API Key auth, CORS, JSON/CSV output, preset rules, request override, custom JSON templates |
+| **API Endpoint Report Switch** | Change the linked report from the endpoint form with a confirmation that lists the report-specific settings to be lost; switching reinitializes rules/template/result set for the new report and keeps common settings, writing nothing until save (save moves the endpoint; live preview follows the target report) |
 | **API Static File Cache** | Append `.json` to endpoint URL for static full output (zero query/compute), auto rebuild on miss, NGINX serve-ready |
 | **Dual Config Engine** | SQLite or MySQL for config storage, switchable via `app_config.json` |
 | **Site Branding** | Configurable favicon (built-in / solid-color generated / custom PNG·ICO upload ≤256KB) plus optional tab-title environment prefix (e.g. `[DEV] `) to tell deployments apart at a glance; stored in an instance-local SQLite file so multiple deployments sharing one config database stay independent; changes go live on the next page refresh after saving |
@@ -96,6 +99,7 @@ It is built for people who write SQL — developers, ops engineers, data enginee
 | **Transactional SQL** | Multi-statement execution wrapped in BEGIN/COMMIT/ROLLBACK, full rollback on failure |
 | **Error Log Output** | Configurable separate log file for WARNING+ level messages |
 | **Audit Log Rotation** | Configurable retention days, auto-cleanup on startup and page visits |
+| **CORS Denial Audit** | Requests whose `Origin` is not allowed by the endpoint whitelist are recorded as `cors` audit events (origin, reason, method/path/status) and can be filtered on the audit page — denied requests only |
 | **ThreadingHTTPServer** | Multi-threaded HTTP server for better concurrency |
 | **Global Error Handler** | Uncaught exceptions render a 500 error page instead of crashing |
 | **Redis Observability** | All silent exceptions (`except: pass`) upgraded to structured logging |
@@ -531,7 +535,8 @@ Config overview dashboard: stat tiles, quick entries, a `grid-2` block (left: sy
 - **Users** — standalone page `/config/users`: add/edit/delete users, clear sessions (you cannot delete the account you are logged in with)
 - **Reports** — standalone page `/config/reports`: configure SQL queries, bound pool, default page size, category, memo
 - **Categories** — merged into `/config/reports` (left-hand collapsible category tree): unlimited-depth tree management, reorder/add/rename/delete; old address `/config/categories` redirects to `/config/reports`
-- **API endpoints** — standalone page `/config/api-endpoints`, global API endpoint list rendered as `api-row` cards (expandable detail: output mode, static `.json` URLs, full description)
+- **Report list layout** — desktop split pane: drag the handle to resize the category pane (220–420 px, remembered per page; double-click resets to 300 px), deep rows use a 12 px indent capped after level 3 and show the full path; the header and tree stay fixed while the right list scrolls. On mobile a bottom sheet shows the full tree with a `⋯` menu (edit / add child / move / delete), and “Add category” carries the parent id
+- **API endpoints** — standalone page `/config/api-endpoints`, global API endpoint list rendered as `api-row` cards (expandable detail: output mode, static `.json` URLs, full description); the edit form can switch the linked report (confirmation lists the report-specific settings to be lost; preview follows the target report before save)
 - **Schedules** — standalone page `/config/scheduler`: 7-column single table (task name, bound reports, schedule, next run, last result, status, actions); per-task manual trigger / enable / delete; 🔇 marks tasks with exclusion rules; a banner shows when the scheduler is globally disabled
 
 Report edit form highlights:
@@ -562,7 +567,8 @@ Report list page highlights:
 - Auto-runs the SQL and caches the result (with cache timestamp and rebuild button)
 - Paginated browsing (10/20/50/100/200 rows per page)
 - Multi-column sorting — click column headers ▲▼ arrows, combo sort with a management panel (drag/add/remove)
-- Multi-field filtering — per-column operators (contains/not-contains/eq/neq/gt/lt/gte/lte/is-empty/not-empty), multiple columns at once; filter values support a **unified match expression**: `*` wildcard (any position/repetition), comma multi-value (OR between segments), `\` escaping (`\*`/`\,`/`\\` match literally, for data containing those characters); only contains/not-contains/eq/neq participate in parsing, multiple column conditions combine with AND; the report page, export, API presets and audit-page keyword share the same syntax (help popup `?` for examples); in the audit page keyword, `%`/`_` match literally
+- Multi-field filtering — per-column operators (contains/not-contains/eq/neq/gt/lt/gte/lte/is-empty/not-empty), multiple columns at once; filter values support a **unified match expression**: `*` wildcard (any position/repetition), comma multi-value (OR between segments), `\` escaping (`\*`/`\,`/`\\` match literally, for data containing those characters); only contains/not-contains/eq/neq participate in parsing, multiple column conditions combine with AND; numeric/date/date-time comparisons accept non-zero-padded datetimes such as `2021-01-01 0:0:0`; the report page, export, API presets and audit-page keyword share the same syntax (help popup `?` for examples); in the audit page keyword, `%`/`_` match literally
+- Rules-tab nested filter builder — visual AND/OR tree, unlimited nesting, 10 operators; value types literal / field / safe expression (arithmetic on column names, e.g. `B*2`); copy a row, `ƒx` "how to write the value" help filtered by operator/value type (PC popover / touch sheet); date-time comparison; an empty builder + Apply is a no-op (no error, rules untouched)
 - Column settings panel — drag to reorder columns, check to show/hide, select all/none
 - Memo tab — the report memo (Markdown-rendered) lives in its own tab as a plain card; the old per-report tri-state fold toggle has been removed
 - API tab — lists this report's endpoints as `api-row` cards (same component as the management page); expanding a row shows the full interface description (Markdown-rendered) plus the call URLs; list summaries keep plain-text truncation (40 chars + full text on hover)

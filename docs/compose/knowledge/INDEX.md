@@ -26,7 +26,7 @@
 | `static_cache.py` | API `.json` 静态文件缓存 |
 | `scheduler.py` | 进程内定时任务线程 |
 | `auth.py` | PBKDF2 密码、Session、登录限流 |
-| `audit_db.py` / `audit_page.py` | 审计库与审计页 |
+| `audit_db.py` / `audit_page.py` | 审计库与审计页（含 CORS 拦截诊断日志） |
 | `branding.py` | 站点标识 / favicon（实例本地 SQLite） |
 | `app_config.py` | `app_config.json` + DEBUG 深合并 |
 | `preset_cases.py` / `json_template.py` | 预设导入、API JSON 模板 |
@@ -72,7 +72,7 @@
 | `/config/users*` | 用户**独立列表页** + 表单（users 表无 role 字段，按平权管理员实义渲染；会话清理/禁删自身） |
 | `/config/reports*` | 报表配置：搜索 + 左分类树右报表表 + 批量条 + 列表/卡片双视图开关（localStorage 记忆，两视图共享勾选） |
 | `/config/reports/add\|{id}/edit\|copy` | 分区表单（基础/SQL/缓存与护栏/调度与保活）+ sticky 保存底栏；表单下接口列表联动 |
-| `/config/api-endpoints` | API 列表（统计 + 新建；主行 + 展开区卡片、路径徽标）+ 端点表单分区 + Key 区 |
+| `/config/api-endpoints` | API 列表（统计 + 关联报表下拉 + 新建；主行 + 展开区卡片、路径徽标）+ 端点表单分区 + Key 区（表单内含「关联报表」切换下拉，二次确认后 GET 重载、保存前不落库） |
 | `/config/scheduler` | 定时任务**列表主导**：7 列单表，**无第二张执行表**（历史到审计日志查询）；全局停用横幅 |
 | `/config/scheduler/new`、`/{id}/edit` | 任务独立表单页（`?edit=N` 兼容；`?report_id=N` 仅新建生效）；排除规则可视化树 + 源码 JSON 模式 |
 | `/config/categories` | 重定向 `/config/reports#sec-categories` |
@@ -89,7 +89,7 @@
 | 筛选值匹配 | `result_transform.parse_filter_expr` | report / export / api / audit |
 | 嵌套筛选 | `parse_nested_filter` + `validate_nested_filter` | report / export / api |
 | 排序/列选择 | `sort_rows` / `select_columns` | report / export / api |
-| 筛选帮助文案 | `filter_help.py` | report / audit |
+| 筛选帮助文案 | `filter_help.py`（普通筛选 + 嵌套「值怎么写」三层；日期解析 JS `nfHelpResolve` 与 `result_transform.resolve_expression` 同语义） | report / audit |
 | 写护栏文案 | `report.WRITE_DENIED_MESSAGE` 等 | report / export / api / config 编辑 |
 | 执行失败错误引导 | `report._ERROR_GUIDES` → `error_guide` → `render_sql_error_section`（三段式 + 【编辑】入口） | report 页面所有失败出口；新增错误类型时补词条 |
 | allow_write 保存归一 | `config_pages.reports._parse_report_form`（纯读强制 0，含写以勾选为准） | config add/edit/copy 三链路 |
@@ -99,7 +99,7 @@
 | 页面骨架/CSS/JS | `render.render_page_header/footer`、`_NAV_GROUPS`（侧栏三态收缩 + `set_request_user`）、`_BASE/_COMMON_*`（设计令牌）；hash 含 CSS+JS | 全站 |
 | 表单 flash/302 模式 | 各 `handle_*` 返回 `(code, url, headers)` | config / report |
 
-## 5. 审计四类 type（速查）
+## 5. 审计 type（速查）
 
 | type | 谁写 | 说明 |
 |------|------|------|
@@ -107,6 +107,7 @@
 | `web_access` | `server._log_web_access` | 已登录页面访问 |
 | `api` | `server._log_api_call` | API 调用（≠ api_handler 内 logging） |
 | `scheduler` | `record_operation(log_type=…)` | 定时任务链 |
+| `cors` | `api_handler._log_cors_denied` | API 请求命中端点但 CORS 策略未放行时的拦截诊断（仅记录被拦截，记录来源域名/IP/原因） |
 
 ## 6. 路由处理链速查
 

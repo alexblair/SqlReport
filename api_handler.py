@@ -103,11 +103,13 @@ def handle_api_request(conn, path: str, method: str, headers: dict,
 
     if method == "OPTIONS":
         cors_headers = _build_cors_headers(endpoint, headers)
+        _log_cors_denied(endpoint, headers, norm_path, method, client_ip, 204)
         _log_api_call(norm_path, client_ip, 204, time.time() - start)
         return 204, "", cors_headers
 
     auth_error = _validate_api_key(conn, endpoint, headers, query_params)
     if auth_error:
+        _log_cors_denied(endpoint, headers, norm_path, method, client_ip, 401)
         _log_api_call(norm_path, client_ip, 401, time.time() - start)
         body, err_headers = _error_response(auth_error, "UNAUTHORIZED", headers)
         return 401, body, err_headers
@@ -115,6 +117,7 @@ def handle_api_request(conn, path: str, method: str, headers: dict,
     # 非法 JSON 请求体：Content-Type=application/json 且解析失败 → 400 拒绝
     # （解析失败与"未传 body"区分：空 body 回退预设，不视为解析失败）
     if method == "POST" and _is_invalid_json_body(body, headers):
+        _log_cors_denied(endpoint, headers, norm_path, method, client_ip, 400)
         body, err_headers = _error_response("请求体 JSON 解析失败", "INVALID_JSON", headers)
         return 400, body, err_headers
 
@@ -126,10 +129,12 @@ def handle_api_request(conn, path: str, method: str, headers: dict,
             and static_cache.get_static_cache_config().get("enable", True):
         status, resp_body, resp_headers = _handle_static_request(
             conn, endpoint, static_base, method, body, query_params, headers)
+        _log_cors_denied(endpoint, headers, norm_path, method, client_ip, status)
         _log_api_call(norm_path, client_ip, status, time.time() - start)
         return status, resp_body, resp_headers
 
     result = _run_normal_api_request(conn, endpoint, method, body, query_params, headers)
+    _log_cors_denied(endpoint, headers, norm_path, method, client_ip, result[0])
     _log_api_call(norm_path, client_ip, result[0], time.time() - start)
     return result
 
@@ -765,6 +770,59 @@ def _build_cors_headers(endpoint: dict, headers: dict) -> dict:
         return {**_CORS_BASE, "Access-Control-Allow-Origin": origin}
 
     return {}
+
+
+def _get_cors_denial_reason(endpoint: dict, headers: dict) -> tuple[str, str] | None:
+    """检测 CORS 是否会被拦截，仅在存在 Origin 且策略未放行时返回 (origin, reason)。"""
+    origin = (headers.get("Origin", "") or "").strip()
+    if not origin:
+        return None
+
+    allowed_raw = endpoint.get("allowed_origins", "") or ""
+    if not allowed_raw.strip():
+        return origin, "未配置允许来源（allowed_origins 为空）"
+
+    origins = [o.strip() for o in allowed_raw.split(",") if o.strip()]
+    if "*" in origins:
+        return None
+    if origin in origins:
+        return None
+    return origin, "请求来源不在 allowed_origins 白名单中"
+
+
+def _log_cors_denied(endpoint: dict, headers: dict, path: str, method: str,
+                     client_ip: str, http_status: int | None = None) -> None:
+    """记录 CORS 拦截审计日志（仅拦截，不记录通过）。失败静默降级。"""
+    denial = _get_cors_denial_reason(endpoint, headers)
+    if denial is None:
+        return
+    origin, reason = denial
+    try:
+        import audit_db
+        audit_conn = audit_db.get_audit_db()
+        try:
+            allowed_raw = (endpoint.get("allowed_origins", "") or "").strip()
+            audit_db.insert_audit_log(
+                audit_conn,
+                type="cors",
+                session_user="anonymous",
+                action=reason,
+                entity_type="cors",
+                entity_name=origin,
+                http_method=method,
+                http_path=path,
+                http_status=http_status,
+                ip_address=client_ip or None,
+                request_body=json.dumps({
+                    "origin": origin,
+                    "reason": reason,
+                    "allowed_origins": allowed_raw,
+                }, ensure_ascii=False),
+            )
+        finally:
+            audit_conn.close()
+    except Exception as e:
+        logging.warning("CORS 拦截审计日志写入失败: %s", e)
 
 
 def _parse_json_field(raw: str) -> list:

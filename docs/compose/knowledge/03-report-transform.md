@@ -29,6 +29,7 @@ POST /report/preview   sql_query / id / pool_id / allow_write（hidden+checkbox 
 ```
 
 嵌套示例（须 URL 编码）：`{"op":"and","conditions":[{"col":"姓名","op":"contains","value":"张"}]}`
+- 字段比较：叶子可带 `value_type`（缺省 `literal`）：`field` 表示 `value` 为另一列列名；`expr` 表示 `value` 为安全表达式（仅列名/数字/`+ - * / % // ( )`/一元正负，AST 白名单无 `eval`）。例：`{"col":"A","op":"gte","value":"B","value_type":"field"}`、`{"col":"A","op":"gt","value":"B*2","value_type":"expr"}`。
 
 三端错误差异：nested 非法 → 页面 flash 后继续；导出 400；API 400 结构化。
 
@@ -36,11 +37,13 @@ POST /report/preview   sql_query / id / pool_id / allow_write（hidden+checkbox 
 
 实现 `result_transform.parse_filter_expr`，文案 `filter_help.py`（报表页 + 审计页 + 条件构建器），两者必须对齐（`tests/test_filter_help.py` 钉死）。
 
-- 操作符：`contains/notcontains`（**不敏感**）、`eq/neq`（**敏感**、fullmatch、通配仍可用）、`gt/lt/gte/lte`（数值或 ISO 日期，不可比**静默跳过**）、`isempty/notempty`。
+- 操作符：`contains/notcontains`（**不敏感**）、`eq/neq`（**敏感**、fullmatch、通配仍可用）、`gt/lt/gte/lte`（数值 / ISO 日期 / 日期时间，不可比**静默跳过**；日期/日期时间支持 `YYYY-MM-DD`、`YYYY-MM-DD HH:MM[:SS[.fff]]`、`T` 分隔，年月日/时分秒可非零填充如 `2026-1-1 0:0:0`，纯日期与日期时间混比时按当日 00:00:00）、`isempty/notempty`。
 - 值表达式：`*` → `.*`；英文逗号 **OR**（有裸逗号才 strip+丢空段，**无逗号不 strip**）；`\*` `\,` `\\` 转义（逗号前连续 `\` 奇数=字面逗号）。
 - 多列之间 **AND**；未知列/操作符静默跳过；空多值（`" , "`）→ 条件忽略。
 - `invalid_numeric_filters` → 仅报表页 flash。
 - 嵌套：`filter_rows_nested` + `validate_nested_filter`；`resolve_expression` 支持 `now()/today()/yesterday()/tomorrow()/date_add/date_sub`（`now()` 实际返回**今天日期**串）。
+  **前端帮助里的日期解析是它的 JS 镜像**：`filter_help._NF_HELP_JS` 的 `nfHelpResolve`（+ 帮助分区 `_NESTED_FILTER_EXPR_SECTIONS`）。改支持语法/返回值必须**同一任务**改后端、JS 镜像与帮助文案三处，否则预览会与真实筛选不一致。
+  **前端帮助（2026-12-04）**：入口 `.nf-help-btn`（`ƒx`）在值输入框内，值类型=字段/操作符=为空不渲染；L1 浮层（PC）或底部抽屉（触屏）按 `.nf-help-sec[data-ops][data-vtypes]` 过滤并实时预览；示例 `data-fill` 覆盖 `nfHelpTarget`；L2 为 `.side-panel`/全高抽屉 + 搜索。内容源 `_NESTED_FILTER_EXPR_SECTIONS`，样式 `.nf-help-*`，E2E `scripts/ui-v2/e2e/nested-help-check.mjs`。
 - `column_indices(display_cols, all_columns) -> list[int]` 是列序映射的单一实现；**不要**再手写 `{name: idx ...}` + 列表推导（B7-4 已收口）。
 
 ## 导出（`export.handle_export`）

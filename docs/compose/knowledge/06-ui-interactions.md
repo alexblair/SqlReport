@@ -20,7 +20,9 @@
 - 报表页不再内联 `_COMMON_JS`：页面胶水经 `render_page_footer(extra_js=...)` defer 追加（`report._FOOTER_GLUE`：字段/排序面板、导出对话框、触屏筛选、`openPanel`/`gotoTab` 等）。
 - 交互初始化统一走 `initPage()` / `initReportPage()`（DOMContentLoaded 与每次无刷新换页后重跑，**须幂等**）；页面级脚本一律用 `onReady(fn)`，不用裸 `DOMContentLoaded`。
 - 危险操作统一 `confirm`（文案模板：动词 + 对象 + 影响范围）；品牌统一 **SqlReport**（branding 前缀仍只改 `<title>`）。
+- **切换上下文类操作（如 API 关联报表）**：`confirm` 写明会丢失的配置 + 未保存不落库 → GET 重载初始化；**切换动作禁止写库**，保存才落盘（详见 05 卷「管理 UI」）。
 - 测试会把 vendor 根重定向到临时目录（`tests/_bootstrap.py`），**勿依赖真实 `static/vendor/self@*` 路径断言**。
+- **嵌套条件行**：复制一行深拷贝追加同组末尾（E2E `nested-copy-row-check.mjs`）；值帮助见 03 卷（E2E `nested-help-check.mjs`）；空规则点应用=无操作（E2E `nested-empty-apply-check.mjs`）。
 
 ## UI / 视觉 / 交互任务流程（硬性 #17）
 
@@ -33,8 +35,8 @@
 | ③ 实施 | **严格按已确认的 HTML/确认结论**落到 `render_page_header` + `build_*` + `extra_css` | 随意发挥、擅自改布局/文案/交互，与确认稿不一致 |
 | ④ 一致性 | 确认稿与生产都复用 `_BASE_CSS`/`_COMMON_CSS`/`_COMMON_JS` 与既有 `build_*` 形态 | 把外部草稿或一次性混乱 DOM/CSS 直接拷进生产 |
 
-- 确认稿放 **`docs/compose/spec/` 同目录**，**不进 `static/`**（属过程素材，不被服务直出）；确认稿路径同样禁止写死主目录。先例：`docs/compose/spec/ui-redesign-prototype.html`。
-- 确认稿要可交互、结构按既有 `build_*` 输出示意（勿嵌套 form、勿发明新 class 体系）；确认后实现仍以 `render` 单一来源拼装，**不是**把确认稿 HTML 原样粘进 Python 字符串。
+- 确认稿放 **`docs/compose/spec/` 同目录**，**不进 `static/`**（过程素材，不直出）；路径同样禁写死主目录。先例：`docs/compose/spec/ui-redesign-prototype.html`。
+- 确认稿要可交互、结构按既有 `build_*` 示意（勿嵌套 form、勿发明新 class）；实现仍以 `render` 单一来源拼装，**不是**原样粘贴 HTML。
 - 收尾自检：确认要点（布局/文案/交互/状态）在实现中一一对应、无交付与确认不符；无混乱 DOM/CSS 直塞；本卷与必要的 `tests/test_render.py` 结构用例同步。
 
 ## 门禁（改 CSS/JS/HTML 后先跑）
@@ -61,7 +63,7 @@
 
 ### 换页机制（症状：按钮能点、拖拽报废）
 
-无刷新换页只走公共 `_swapMain` → `_reinitAfterSwap()`；`innerHTML` 赋值**不执行** `<main>` 内联 `<script>`、**不重跑**初始化，靠 `addEventListener` 绑定的交互（字段/排序列表拖拽等）换页后静默失效，而内联 `onclick` 仍能点。
+无刷新换页只走 `_swapMain` → `_reinitAfterSwap()`：`innerHTML` 不执行内联 `<script>`、不重跑初始化，`addEventListener` 交互静默失效。
 
 ## 失败模式库（真实事故；能机械检测的已做成门禁，勿靠“记住”）
 
@@ -77,9 +79,9 @@
 | 「修复上线了但用户那儿还是坏的」 | HTML 响应未禁缓存，标签页长期跑旧内联脚本 | `TestHtmlFreshness`（`Cache-Control: no-store`） |
 | 隐藏页卡里的 mermaid 流程图永远空白（16×16 空框） | `startOnLoad:true` 在 window load 渲染 `display:none` 页卡，量测全 0 并打 `data-processed`，事后 `mermaid.run` 直接跳过 | `TestMermaidTabRenderContract`（须 `startOnLoad:false`，`gotoTab`/`initReportPage` 调 `renderTabMermaid`）+ `scripts/ui-v2/e2e/mermaid-tab-check.mjs` |
 | SQL 编辑框整段没有滚动条（长 SQL 被裁） | `.sql-editor` 按「容器」写带 `overflow:hidden`，而生产把该类直接挂在 textarea 上 | `TestSqlEditorScrollContract`（`.sql-editor` 永不设 overflow，滚动契约归 `.sql-textarea{overflow:auto}`）；复测 `scripts/ui-v2/e2e/probe_computed_style.py` |
-| **删除/禁用按钮的确认框不弹，直接执行（数据安全）** | **HTML 转义误用于 JS 上下文**：`_escape` 产出 `&#x27;`，浏览器解析属性时解码回 `'` → JS 语法错，`onsubmit` 为 null → 表单直接提交；名称含 `'` 或以 `\` 结尾时触发 | `TestDeleteConfirmJsEscape` + `TestToggleConfirmJsEscape`（把生成的 JS 真 `exec` 一遍）；**契约：JS 上下文 `_escape(_js_str(raw))`，调用点传原文** |
+| **删除/禁用按钮的确认框不弹，直接执行（数据安全）** | **HTML 转义误用于 JS 上下文**：`_escape` 产出 `&#x27;`，浏览器解析属性时解码回 `'` → JS 语法错，`onsubmit` 为 null → 表单直接提交；名称含 `'`/`\` 结尾时触发 | `TestDeleteConfirmJsEscape` + `TestToggleConfirmJsEscape`（真 exec 生成的 JS）；**契约：JS 上下文 `_escape(_js_str(raw))`，调用点传原文** |
 | **文本框聚焦后文字消失（深色代码面被翻白）** | 通用 `input:focus,select:focus,textarea:focus` 把 `background` 设为 `var(--bg-surface)`，特异性 (0,1,1) 高于 `.code-textarea` (0,1,0) → 深底浅字框变白底浅字，对比度 14.88:1 → **1.25:1** | `TestFocusDoesNotBreakCodeSurface`（按 CSS 规则实算对比度，不钉类名）；**契约：以 `--code-bg` 为底的控件必须自带 `:focus` 高特异性回写底色** |
-| **卡片视图下折叠「作用到下一级」、本级折不掉** | `.cat-block.collapsed > .cat-body` 漏了本级**卡片体** `.cat-cards`（它当时也不带 `.hidden`）；且 `toggleCatBlock` 语义必须只切「按钮所属的那一个」块 | `TestCategoryCollapseScopedToOwnLevel`（折叠规则必须同时覆盖 `.cat-body`/`.cat-cards`/`.cat-children`；toggle 不得出现 `querySelectorAll`/`children`/`nextElementSibling`） |
+| **卡片视图下折叠「作用到下一级」、本级折不掉** | `.cat-block.collapsed > .cat-body` 漏了本级**卡片体** `.cat-cards`；且 `toggleCatBlock` 必须只切「按钮所属的那一个」块 | `TestCategoryCollapseScopedToOwnLevel`（折叠规则必须同时覆盖 `.cat-body`/`.cat-cards`/`.cat-children`；toggle 不得出现 `querySelectorAll`/`children`/`nextElementSibling`） |
 | **点分类树层级只折叠、无法定位右侧分组** | 树行 `onclick` 直接切 `.kids` 的 `.on`，把「定位」与「折叠」两件事混在一次点击里；两棵树（`/config/reports` 左树与报表中心 `#rc-tree`）行为还不一致 | `TestCategoryTreeLocatesRightPane` + `TestTreeRowClickConsistency`；**契约：行点击 = 本树主职责（定位/筛选），折叠只归独立箭头（`.cat-expand` / `[data-chevron]`）**；E2E `scripts/ui-v2/e2e/cat-focus-check.mjs` |
 | **备注正文挤在左侧、不随屏幕铺满** | `.md-body` 带 `max-width:78ch`（按「阅读宽度」加的），宽屏下卡片右侧大片空白；同时命中备注页卡/接口说明/配置页预览 | `TestMarkdownBodyFillsWidth`（`.md-body` 不得声明 `max-width`）；**契约：正文随父级自适应，长串靠 `overflow-wrap` 折行** |
 | **同一事故复发：8 处内联处理器仍是裸插值** | 2026-09-30 只修了删除按钮一个点，没变成规则；`toggleFilterInput` 的入参直接派生自**用户写的 SQL 列名** | `TestInlineHandlerArgEscaping`（`render.js_arg` 单点原语 + 全生产模块扫描） |
@@ -87,20 +89,20 @@
 
 **已评估并否决的改造（勿重做）**：
 
-- ❌ **内联 `on*` 改事件委托**：内联属性在 `innerHTML` 重解析时天然存活，`_reinitAfterSwap` 已解决重初始化；改委托要动拖拽（历史事故高发区），风险 > 收益。
-- ❌ **类名全量迁 `data-*`**：现有 3 道门禁（`TestJsToggledClassesHaveStyles` / `TestRevealClassContracts` / alias 表）已覆盖，改 1,470 行 CSS 的 churn 不抵增量。`ALLOW` 已拆出 `ALIASES`（确认稿别名故意不被生产切换，不参与死条目检查）。
-- ❌ **「元素级 `addEventListener` 须有存在性守卫」门禁**：实测命中 12 处、**11 处误报**（`forEach` 回调参数 / `createElement` 结果不可能为 null；多变量守卫 `if (!a || !b)` 匹配不到），假阳性率 92% 的门禁会训练人忽略告警 → **负收益，不落地**。详见 spec §3.4。
+- ❌ **内联 `on*` 改事件委托**：`innerHTML` 重解析天然存活 + `_reinitAfterSwap` 已兜底；改委托要动拖拽高风险区，收益不足。
+- ❌ **类名全量迁 `data-*`**：已有 3 道门禁覆盖，1470 行 CSS churn 不值；`ALLOW`/`ALIASES` 已分离。
+- ❌ **`addEventListener` 守卫门禁**：误报 92%，负收益。
 
 ## 其他硬约定（压缩；组件/页面/DOM 细节见 `render.py`，codegraph 可查符号）
 
-- **列宽体系**：宽表用 `table.table-fixed` + `<colgroup>`（`col.c-check/c-name/c-sql/c-cfg/c-pool/c-memo/c-path/c-api/c-ops`）；无 colgroup 的表保留「第 2 列 ≥156px」兜底（历史事故：列宽原由内联 `width` 承载，清理后名称列被压成一字一行）。**10 列表格已废弃**（1440 视口右栏仅 856px，必然挤压）。
+- **列宽体系**：宽表用 `table.table-fixed` + `<colgroup>`（`col.c-check/c-name/c-sql/c-cfg/c-pool/c-memo/c-path/c-api/c-ops`）；无 colgroup 的表保留「第 2 列 ≥156px」兜底（历史事故：清理内联 `width` 后名称列被压成一字一行）。**10 列表格已废弃**（1440 视口右栏仅 856px）。
 - **class 不得撞名**：`.sql-head` 是「SQL 列表头」钩子，曾被挪用为代码工具条致表头错乱；代码面工具条统一用 `.code-head`。
 - **动态类必须有样式**：JS 运行时切换的 `.hidden`/`.show`/`.fading-out`/`.row-highlight`/`.btn.loading`/`.filter-input-touch`/`query-loading-overlay.show` 必须在公共层定义（遮罩默认 `display:none`，仅 `.show` 显示）；由 JS 切 class 的组件（`.side-panel`/`.modal`）基础态必须隐藏。
-- **侧栏收缩三态记忆**：`sqlreport_sidebar_collapsed` 无值=默认、1=收起、0=展开；改语义须同步 `_SIDEBAR_BOOTSTRAP_JS`、`sbStoreWrite` 与 `_COMMON_CSS` 三处；读写异常向 UI 明示（`window.__sbStorageErr` + `showFlashWarn`），不静默降级。
-- **报表卡片的写状态三态**（2026-10-13）：徽标 =「SQL 含写」×「allow_write」的组合，**不是** allow_write 单值——纯读无标 / 含写拒绝=黄「禁止写」/ 含写放行=红「写操作」（`report.render_report_selector` 的 `_badge`）。旧实现 `if not allow_write` 给 9/10 张纯读报表挂红标（用户噪音）。
-- **执行失败错误引导**（2026-10-19）：所有执行失败页统一走 `report.render_sql_error_section` 三段式（发生什么/可能原因/如何解决）+ 正文【编辑】链接 + 右侧「编辑报表」按钮（均 `target=_blank`）；文案字典 `report._ERROR_GUIDES`——**新增错误类型就加词条**（用户不懂程序，别只抛异常）；`report_id<=0` 预览不出口。样式在 `_COMMON_CSS` 的 `.flash-*` 组，禁止页面级补丁。
-- **树/列表行的点击语义（交互统一，2026-10-12）**：一次点击只能有一件事。折叠必须归**独立箭头**（`.cat-expand` / `[data-chevron]`），行点击做本树主职责（`/config/reports` 左树 = `catTreeLocate` 滚动定位 + `.row-highlight` 高亮；报表中心 `#rc-tree` = 筛选/选中）。新增树组件必须同时提供两件东西：行级主行为 + 独立展开箭头。
-- **代码面颜色契约**：凡以 `--code-bg`（深色）为底的控件，必须自带 `:focus` 规则回写 `background/color`；通用 `:focus` 规则的特异性 (0,1,1) 会盖过单类名 (0,1,0)。
+- **侧栏收缩三态记忆**：`sqlreport_sidebar_collapsed` 无值=默认、1=收起、0=展开；改语义须同步 `_SIDEBAR_BOOTSTRAP_JS`/`sbStoreWrite`/`_COMMON_CSS` 三处；读写异常 `showFlashWarn` 明示（`window.__sbStorageErr`）。
+- **报表卡片的写状态三态**（2026-10-13）：徽标 =「SQL 含写」×「allow_write」的组合，**不是** allow_write 单值——纯读无标 / 含写拒绝=黄「禁止写」/ 含写放行=红「写操作」（`report.render_report_selector._badge`）。旧实现 `if not allow_write` 误挂红标（用户噪音）。
+- **执行失败错误引导**（2026-10-19）：统一走 `report.render_sql_error_section` 三段式 + 正文【编辑】链接 + 右侧「编辑报表」按钮（`target=_blank`）；文案字典 `report._ERROR_GUIDES`——**新增错误类型就加词条**（用户不懂程序）；`report_id<=0` 预览不出口。样式在 `_COMMON_CSS`，禁页面级补丁。
+- **树/列表行的点击语义（交互统一，2026-10-12）**：一次点击只能有一件事。折叠必须归**独立箭头**（`.cat-expand` / `[data-chevron]`），行点击做本树主职责（`/config/reports` 左树 = `catTreeLocate` 滚动定位 + `.row-highlight` 高亮；报表中心 `#rc-tree` = 筛选/选中）。新增树组件须同时提供：行级主行为 + 独立展开箭头。
+- **`/config/reports` 左栏树（方案 A，2026-11-16）**：桌面拖拽 `.split-resizable`（220–420px，记忆宽度）；12px/级、3级封顶 `.kids.cap`，深层 `.cat.deep` 路径行+两行名；操作收敛 `⋯`。**PC 右栏独立滚动**（分栏=视口剩余，`.split-main` 自滚），行定位只滚该容器、禁 `scrollIntoView`；`≤1024px`/coarse 回退整页 + `#cat-sheet-open` 全树弹层。**PC↔移动端意图必须一致（硬性 #25）**：差异只允许承载方式（滚动容器/弹层）；**弹层树须连 `.tree` 根复制**，只拷 `innerHTML` 丢作用域→折叠/缩进/行布局全失效。详 spec `2026-11-16-report-tree-resizable-design.md`。
 - **`buildReportUrl(overrides)`**：报表页 URL 唯一构造，显式处理 id/page_size/result/sort/dir/cols，其余参数（`nested_filter`、`sql_query`、`f_*`、`op_*`）一律透传。
 - **JSON 导出恒 UTF-8**：`export.handle_export` 强制 `charset="utf8"`（含 ZIP 内 json）；面板选 JSON 时字符集置 UTF-8 并禁用，CSV 默认 GBK。镜像控件不带 `name`。
 - **导出「输出到」/「文本标记」三选一**：见 03 导出段。

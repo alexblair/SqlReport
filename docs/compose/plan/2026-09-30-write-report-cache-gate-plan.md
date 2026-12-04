@@ -4,7 +4,7 @@
 > 对应 spec: ../spec/2026-09-30-write-report-cache-gate-design.md
 > 最后更新: 2026-10-05
 
-> **For agentic workers:** REQUIRED SUB-SKILL: 用 executing-plans 逐任务实施本计划（或 subagent-driven-development 逐任务派发+复核）。步骤用 `- [ ]` 勾选跟踪。
+> **给执行代理**：按本仓库 `AGENTS.md` 与 `docs/compose/knowledge/09-agent-workflow.md` 逐任务实施（可按需拆分子代理并复核），步骤用 `- [ ]` 勾选跟踪。
 
 **Goal:** 在**不触碰权限护栏**的前提下，让「只做会话级操作（临时表 / `SET @用户变量`）」的报表与「`WITH` 里调用 `REPLACE()`/`INSERT()` 字符串函数」的纯读报表恢复缓存读取，同时把**真持久写**报表继续挡在缓存之外。
 

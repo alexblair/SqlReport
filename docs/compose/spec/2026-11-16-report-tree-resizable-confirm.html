@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>报表配置 · 左栏宽度与多层级交互 确认稿</title>
+<style>
+/* ============================================================================
+   SqlReport UI v2 · 石墨·鸢尾（Graphite & Iris）
+   仅用于确认稿；生产实现必须复用 render._BASE_CSS / _COMMON_CSS 与 build_* 结构。
+   ========================================================================= */
+:root{
+  --n0:#ffffff;
+  --bg-app:#f4f6f9;
+  --bg-surface:#ffffff;
+  --bg-subtle:#f7f8fa;
+  --bg-hover:#f5f7fa;
+  --bg-active:#eceff4;
+  --line:#dde0e4;
+  --line-soft:#e8eaee;
+  --line-strong:#c1c4cb;
+  --ink-1:#11151d;
+  --ink-2:#555b68;
+  --ink-3:#6c717c;
+  --ink-4:#9a9ea7;
+  --accent:#5d61e0;
+  --accent-hover:#4e4ecc;
+  --accent-ink:#3e3caa;
+  --accent-soft:#f4f6ff;
+  --accent-soft-2:#e7ebff;
+  --accent-line:#d1d9ff;
+  --danger:#d02b31;
+  --danger-ink:#a9131f;
+  --danger-soft:#ffefed;
+  --warn-soft:#fff4e0;
+  --warn-ink:#9a5700;
+  --r-xs:4px;
+  --r-sm:6px;
+  --r-md:10px;
+  --r-lg:14px;
+  --r-full:999px;
+  --sh-1:0 1px 2px rgba(17,21,29,.06);
+  --sh-2:0 8px 24px rgba(17,21,29,.14);
+  --sh-3:0 16px 48px rgba(17,21,29,.20);
+  --fs-11:11px;
+  --fs-12:12px;
+  --fs-13:13px;
+  --fs-14:14px;
+  --fs-16:16px;
+  --fs-18:18px;
+  --sp-1:4px;
+  --sp-2:8px;
+  --sp-3:12px;
+  --sp-4:16px;
+  --t-fast:.14s ease;
+  --t-med:.22s ease;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:"Inter","SF Pro Text",-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  background:var(--bg-app);color:var(--ink-1);font-size:var(--fs-13);line-height:1.55;
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit}
+a{color:var(--accent-ink);text-decoration:none}
+
+/* ------------------------------------------------ 确认稿工具栏 */
+.confirm-bar{
+  position:sticky;top:0;z-index:120;display:flex;align-items:center;gap:var(--sp-3);
+  flex-wrap:wrap;padding:10px 16px;background:var(--bg-surface);
+  border-bottom:1px solid var(--line);box-shadow:var(--sh-1);
+}
+.confirm-bar .brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:var(--fs-13)}
+.confirm-bar .brand .logo{
+  width:22px;height:22px;border-radius:6px;display:grid;place-items:center;
+  background:linear-gradient(150deg,#7b7ff0,#5050d8 55%,#3f3fb0);color:#fff;
+  font-size:10px;font-weight:700;
+}
+.confirm-bar .hint{color:var(--ink-3);font-size:var(--fs-12)}
+.confirm-bar .spacer{flex:1}
+.segment{
+  display:inline-flex;align-items:center;border:1px solid var(--line);
+  border-radius:var(--r-sm);overflow:hidden;background:var(--bg-surface);
+}
+.segment button{
+  border:0;background:transparent;padding:5px 10px;font-size:var(--fs-12);
+  color:var(--ink-2);cursor:pointer;white-space:nowrap;
+}
+.segment button + button{border-left:1px solid var(--line)}
+.segment button:hover{background:var(--bg-hover);color:var(--ink-1)}
+.segment button.active{background:var(--accent);color:#fff}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  height:28px;padding:0 11px;border-radius:var(--r-sm);border:1px solid var(--line);
+  background:var(--bg-surface);color:var(--ink-1);font-size:var(--fs-12);
+  cursor:pointer;white-space:nowrap;
+}
+.btn:hover{background:var(--bg-hover)}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn-primary:hover{background:var(--accent-hover)}
+.btn-secondary{background:var(--bg-surface)}
+.btn-ghost{background:transparent;border-color:transparent;color:var(--ink-3)}
+.btn-ghost:hover{background:var(--bg-hover);color:var(--ink-1)}
+.btn-sm{height:26px;padding:0 9px;font-size:var(--fs-12)}
+
+/* ------------------------------------------------ 预览壳 */
+.demo-shell{
+  max-width:1440px;margin:18px auto 0;padding:0 16px;
+  position:relative;
+}
+.demo-shell.mobile{
+  width:390px;max-width:calc(100vw - 24px);margin:18px auto 0;
+  padding:0;border:1px solid var(--line-strong);border-radius:22px;
+  background:var(--bg-app);overflow:hidden;box-shadow:var(--sh-3);
+  min-height:760px;
+}
+.demo-page{padding:var(--sp-4)}
+.demo-shell.mobile .demo-page{padding:var(--sp-3)}
+
+/* ------------------------------------------------ 页头 */
+.page-head{
+  display:flex;align-items:flex-end;gap:var(--sp-4);flex-wrap:wrap;
+  padding:var(--sp-3) 0 var(--sp-4);margin-bottom:var(--sp-3);
+  border-bottom:1px solid var(--line);
+}
+.page-head h1{font-size:var(--fs-18);margin:0 0 2px;letter-spacing:-.01em}
+.page-head .sub{color:var(--ink-3);font-size:var(--fs-12)}
+.page-head .actions{margin-left:auto;display:flex;align-items:center;gap:var(--sp-2)}
+.mobile-only{display:none}
+.demo-shell.mobile .mobile-only{display:inline-flex}
+.demo-shell.mobile .page-head .actions{margin-left:0;width:100%}
+
+/* ------------------------------------------------ 分栏 + 拖拽手柄 */
+.split{
+  display:grid;
+  grid-template-columns:var(--split-left,300px) 10px minmax(0,1fr);
+  gap:var(--sp-3);
+  align-items:stretch;
+}
+.demo-shell.mobile .split{display:block}
+.resizer{
+  position:relative;align-self:stretch;min-height:460px;
+  cursor:col-resize;touch-action:none;border-radius:var(--r-xs);
+  outline:none;
+}
+.resizer::before{
+  content:"";position:absolute;top:0;bottom:0;left:50%;width:2px;
+  transform:translateX(-50%);background:var(--line);border-radius:2px;
+  transition:background var(--t-fast);
+}
+.resizer:hover::before,.resizer:focus-visible::before,.is-resizing .resizer::before{background:var(--accent)}
+.resizer .grip{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  display:flex;flex-direction:column;gap:2px;padding:5px 2px;border-radius:var(--r-full);
+  background:var(--bg-surface);border:1px solid var(--line);box-shadow:var(--sh-1);
+}
+.resizer .grip i{display:block;width:2px;height:2px;border-radius:50%;background:var(--ink-4)}
+.resizer:hover .grip i{background:var(--accent)}
+.is-resizing{cursor:col-resize;user-select:none}
+.is-resizing *{cursor:col-resize!important;user-select:none!important}
+.resizer.is-hidden{display:none}
+.demo-shell.mobile .resizer{display:none}
+
+/* 现状模式：两列（无手柄列），复刻当前 264/220px 固定宽度 */
+[data-mode="current"] .split{grid-template-columns:264px minmax(0,1fr)}
+@media (max-width:1400px){
+  [data-mode="current"] .split{grid-template-columns:220px minmax(0,1fr)}
+}
+
+/* ------------------------------------------------ 卡片 / 树 */
+.card{
+  background:var(--bg-surface);border:1px solid var(--line);border-radius:var(--r-md);
+  overflow:hidden;min-width:0;
+}
+.card-head{
+  display:flex;align-items:center;gap:var(--sp-2);padding:10px var(--sp-3);
+  border-bottom:1px solid var(--line-soft);
+}
+.card-head h2{font-size:var(--fs-13);font-weight:600;margin:0}
+.card-head .actions{margin-left:auto;display:flex;align-items:center;gap:var(--sp-1)}
+.card-body{padding:var(--sp-3)}
+.demo-shell.mobile #treePanel{display:none}
+
+.tree{display:flex;flex-direction:column;gap:1px;font-size:var(--fs-13);min-width:0}
+.cat{
+  display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:var(--r-sm);
+  color:var(--ink-2);cursor:pointer;min-width:0;
+  transition:background var(--t-fast),color var(--t-fast);
+}
+.cat:hover{background:var(--bg-hover);color:var(--ink-1)}
+.cat.active{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+.cat:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.cat-expand{
+  width:16px;height:16px;flex:0 0 16px;display:inline-flex;align-items:center;justify-content:center;
+  padding:0;border:0;border-radius:var(--r-xs);background:transparent;color:var(--ink-3);
+  font-size:10px;line-height:1;cursor:pointer;
+}
+.cat-expand:hover{background:var(--accent-soft-2);color:var(--accent-ink)}
+.cat-expand .chev{display:inline-flex;pointer-events:none;transition:transform var(--t-fast)}
+.cat-expand[aria-expanded="false"] .chev{transform:rotate(-90deg)}
+.cat-expand-space{width:16px;flex:0 0 16px;display:inline-block}
+.cat .ico{width:14px;height:14px;flex:0 0 14px;color:var(--ink-4)}
+.cat.active .ico{color:var(--accent)}
+.cat .nm-wrap{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.cat .nm{
+  flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.cat .cat-path{
+  display:none;font-size:var(--fs-11);font-weight:400;line-height:1.35;
+  color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.cat .cnt{
+  flex:0 0 auto;margin-left:auto;font-size:var(--fs-11);font-weight:600;
+  color:var(--ink-3);font-variant-numeric:tabular-nums;
+}
+.cat.active .cnt{color:var(--accent-ink)}
+.cat .ops{display:none;align-items:center;gap:1px;flex:0 0 auto}
+.cat .ops button{
+  width:22px;height:22px;padding:0;border:0;border-radius:var(--r-xs);
+  background:transparent;color:var(--ink-3);font-size:11px;line-height:1;cursor:pointer;
+}
+.cat .ops button:hover{background:var(--bg-active);color:var(--ink-1)}
+.cat .ops .danger:hover{background:var(--danger-soft);color:var(--danger-ink)}
+.cat .cat-more{font-size:14px;letter-spacing:-1px}
+.kids{
+  display:none;margin-left:6px;padding-left:6px;
+  border-left:1px solid var(--line-soft);
+}
+.kids.on{display:block}
+
+/* 现状：24px/级，四按钮，单行名称 —— 用于对比 */
+[data-mode="current"] .kids{margin-left:14px;padding-left:10px}
+[data-mode="current"] .cat-path{display:none!important}
+[data-mode="current"] .cat.deep .nm{white-space:nowrap!important;display:block!important}
+[data-mode="current"] .ops-more{display:none!important}
+[data-mode="current"] .cat:hover .ops-full,
+[data-mode="current"] .cat.active .ops-full{display:inline-flex}
+
+/* 方案 A：12px/级，3 级封顶，单 ⋯，深层两行 + 路径提示 */
+[data-mode="proposed"] .kids.cap{margin-left:0;padding-left:0;border-left:0}
+[data-mode="proposed"] .cat.deep .cat-path{display:block}
+[data-mode="proposed"] .cat.deep .nm{
+  white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  line-height:1.35;
+}
+[data-mode="proposed"] .ops-full{display:none!important}
+[data-mode="proposed"] .ops-more{display:inline-flex}
+
+/* ------------------------------------------------ 右栏（演示用） */
+.right-pane{min-width:0}
+.cat-block{
+  background:var(--bg-surface);border:1px solid var(--line);border-radius:var(--r-md);
+  margin-bottom:var(--sp-3);overflow:hidden;scroll-margin-top:70px;
+}
+.cat-head{
+  display:flex;align-items:center;gap:var(--sp-2);padding:10px var(--sp-3);
+  border-bottom:1px solid var(--line-soft);
+}
+.cat-head .cat-name{font-size:var(--fs-13);font-weight:600}
+.cat-head .badge{
+  margin-left:auto;font-size:var(--fs-11);color:var(--ink-3);
+  background:var(--bg-subtle);border:1px solid var(--line);border-radius:var(--r-full);
+  padding:1px 7px;
+}
+.cat-body{padding:2px var(--sp-3) var(--sp-2)}
+.rpt-row{
+  display:flex;align-items:center;gap:var(--sp-2);padding:9px 0;
+  border-bottom:1px solid var(--line-soft);font-size:var(--fs-12);color:var(--ink-2);
+}
+.rpt-row:last-child{border-bottom:0}
+.rpt-row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-1)}
+.rpt-row .chip{
+  flex:0 0 auto;font-size:10px;color:var(--ink-3);border:1px solid var(--line);
+  border-radius:var(--r-full);padding:0 6px;
+}
+.row-highlight{animation:rowhl 1.4s ease}
+@keyframes rowhl{0%{background:var(--accent-soft)}100%{background:transparent}}
+
+/* ------------------------------------------------ 移动端弹层 */
+.demo-shell.mobile .page-head{padding-top:var(--sp-2)}
+.sheet-backdrop{
+  position:absolute;inset:0;z-index:70;background:rgba(17,21,29,.42);
+  display:none;
+}
+.sheet-backdrop.on{display:block}
+.sheet{
+  position:absolute;left:0;right:0;bottom:0;z-index:80;
+  display:none;flex-direction:column;max-height:84%;
+  background:var(--bg-surface);border-radius:18px 18px 0 0;
+  box-shadow:0 -16px 48px rgba(17,21,29,.24);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+.sheet.on{display:flex}
+.sheet-head{
+  display:flex;align-items:center;gap:var(--sp-2);padding:12px 14px 8px;
+  border-bottom:1px solid var(--line-soft);
+}
+.sheet-head h2{font-size:var(--fs-14);margin:0}
+.sheet-head .path{
+  font-size:var(--fs-11);color:var(--ink-3);margin-left:2px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;
+}
+.sheet-head .close{
+  width:32px;height:32px;flex:0 0 32px;border:0;border-radius:var(--r-full);
+  background:var(--bg-subtle);color:var(--ink-2);font-size:16px;cursor:pointer;
+}
+.sheet-body{overflow:auto;padding:8px 10px 12px;overscroll-behavior:contain}
+.sheet-foot{
+  display:flex;gap:var(--sp-2);padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));
+  border-top:1px solid var(--line-soft);
+}
+.sheet-foot .btn{flex:1;height:40px;font-size:var(--fs-13)}
+.demo-shell.mobile .sheet .cat{padding:10px 8px;min-height:46px}
+.demo-shell.mobile .sheet .cat .ops-more{display:inline-flex!important}
+.demo-shell.mobile .sheet .cat .ops button{width:32px;height:32px;font-size:16px}
+.demo-shell.mobile .sheet .cat .cat-path{display:block}
+.demo-shell.mobile .sheet .cat .nm{font-size:var(--fs-14)}
+.demo-shell.mobile .sheet .kids.cap{margin-left:0;padding-left:0;border-left:0}
+
+/* ------------------------------------------------ 操作菜单 / 轻提示 */
+.action-menu{
+  position:fixed;z-index:200;min-width:174px;padding:4px;
+  background:var(--bg-surface);border:1px solid var(--line);border-radius:var(--r-md);
+  box-shadow:var(--sh-3);display:none;
+}
+.action-menu.on{display:block}
+.action-menu button{
+  display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;
+  border:0;border-radius:var(--r-sm);background:transparent;text-align:left;
+  font-size:var(--fs-12);color:var(--ink-1);cursor:pointer;
+}
+.action-menu button:hover{background:var(--bg-hover)}
+.action-menu button.danger{color:var(--danger-ink)}
+.action-menu button.danger:hover{background:var(--danger-soft)}
+.action-menu .sep{height:1px;background:var(--line-soft);margin:4px 2px}
+body.mobile-preview .action-menu{
+  position:absolute;left:12px!important;right:12px;bottom:12px;top:auto!important;min-width:0;
+  border-radius:14px;padding:6px;box-shadow:0 -12px 40px rgba(17,21,29,.22);
+}
+body.mobile-preview .action-menu button{padding:12px 12px;font-size:var(--fs-14)}
+.toast{
+  position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);
+  z-index:300;padding:8px 14px;border-radius:var(--r-full);
+  background:#11151d;color:#fff;font-size:var(--fs-12);opacity:0;
+  pointer-events:none;transition:opacity .18s,transform .18s;white-space:nowrap;
+  max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis;
+}
+.toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ------------------------------------------------ 说明区 */
+.notes{
+  max-width:1440px;margin:18px auto 40px;padding:0 16px;
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;
+}
+.note-card{
+  background:var(--bg-surface);border:1px solid var(--line);border-radius:var(--r-md);
+  padding:14px 16px;font-size:var(--fs-12);line-height:1.75;color:var(--ink-2);
+}
+.note-card h3{font-size:var(--fs-13);margin:0 0 6px;color:var(--ink-1)}
+.note-card ul{margin:0;padding-left:18px}
+.note-card li{margin:2px 0}
+.note-card code{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:11px;background:var(--bg-subtle);border:1px solid var(--line-soft);
+  border-radius:3px;padding:0 3px;
+}
+.note-card .tag{
+  display:inline-block;font-size:10px;font-weight:600;color:var(--warn-ink);
+  background:var(--warn-soft);border:1px solid #f5ddb0;border-radius:var(--r-full);
+  padding:1px 7px;margin-left:6px;vertical-align:1px;
+}
+
+@media (max-width:1024px){
+  .confirm-bar .hint{display:none}
+  .demo-shell:not(.mobile){padding:0 12px}
+}
+@media (pointer:coarse){
+  .resizer{display:none!important}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none!important;animation:none!important}
+}
+</style>
+</head>
+<body>
+
+<div class="confirm-bar">
+  <div class="brand"><span class="logo">SR</span> 左栏宽度与多层级交互 · 确认稿</div>
+  <div class="segment" role="group" aria-label="对比模式">
+    <button type="button" data-mode-btn="current">现状</button>
+    <button type="button" data-mode-btn="proposed" class="active">方案 A</button>
+  </div>
+  <div class="segment" role="group" aria-label="预览设备">
+    <button type="button" data-device-btn="desktop" class="active">桌面</button>
+    <button type="button" data-device-btn="mobile">手机 390px</button>
+  </div>
+  <div class="segment" role="group" aria-label="宽度预设" id="presetGroup">
+    <button type="button" data-width="240">窄</button>
+    <button type="button" data-width="300" class="active">中</button>
+    <button type="button" data-width="380">宽</button>
+  </div>
+  <button type="button" class="btn btn-secondary" id="resetWidth">重置宽度</button>
+  <span class="hint">拖拽中间分隔条 · 双击复位 · 聚焦后方向键微调</span>
+</div>
+
+<div class="demo-shell" id="demoShell" data-mode="proposed">
+  <div class="demo-page">
+    <div class="page-head">
+      <div>
+        <h1>报表配置</h1>
+        <div class="sub">报表管理 · 左栏分类树，右栏报表列表；勾选行后浮出批量操作</div>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn btn-secondary mobile-only" id="openSheet"
+                aria-haspopup="dialog" aria-expanded="false">
+          分类：<span id="curPath">全部报表</span>
+        </button>
+        <a class="btn btn-primary" href="#" onclick="return false">+ 新增报表</a>
+      </div>
+    </div>
+
+    <div class="split" id="split">
+      <aside class="card" id="treePanel">
+        <div class="card-head">
+          <h2>报表分类</h2>
+          <span class="actions">
+            <a class="btn btn-ghost btn-sm" href="#" onclick="return false">新增分类</a>
+          </span>
+        </div>
+        <div class="card-body">
+          <div class="tree" id="tree" role="tree" aria-label="报表分类"></div>
+        </div>
+      </aside>
+
+      <div class="resizer" id="resizer" role="separator" tabindex="0"
+           aria-orientation="vertical" aria-label="调整左栏宽度"
+           aria-valuemin="220" aria-valuemax="420" aria-valuenow="300">
+        <span class="grip" aria-hidden="true"><i></i><i></i><i></i></span>
+      </div>
+
+      <div class="right-pane" id="rightPane"></div>
+    </div>
+  </div>
+
+  <div class="sheet-backdrop" id="sheetBackdrop"></div>
+  <section class="sheet" id="catSheet" role="dialog" aria-modal="true" aria-label="报表分类">
+    <div class="sheet-head">
+      <h2>报表分类</h2>
+      <span class="path" id="sheetPath">全部报表</span>
+      <button type="button" class="close" id="sheetClose" aria-label="关闭">✕</button>
+    </div>
+    <div class="sheet-body">
+      <div class="tree" id="sheetTree" role="tree" aria-label="报表分类（弹层）"></div>
+    </div>
+    <div class="sheet-foot">
+      <a class="btn btn-secondary" href="#" onclick="return false">新增分类</a>
+      <button type="button" class="btn btn-secondary" id="sheetClose2">关闭</button>
+    </div>
+  </section>
+
+  <div class="action-menu" id="actionMenu" role="menu" aria-label="分类操作"></div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="notes">
+  <div class="note-card">
+    <h3>本次要解决的问题</h3>
+    <ul>
+      <li>左栏固定 264px（≤1400px 为 220px），每层 <code>.kids</code> 固定吃掉 24px 缩进；5 级时名称/计数/操作被挤掉。</li>
+      <li>行内 4 个操作按钮在 hover / 选中时常显，进一步挤占名称宽度。</li>
+      <li>移动端 <code>≤1024px</code> 已是单列布局，没有可拖的分栏；触摸拖拽还会与页面滚动、边缘返回手势冲突。</li>
+    </ul>
+  </div>
+  <div class="note-card">
+    <h3>方案 A 的交互契约</h3>
+    <ul>
+      <li><strong>桌面（精确指针）</strong>：拖拽 220–420px（上限同时受容器 45% 约束），默认 300px；双击复位；聚焦后 ←/→ 微调 16px；宽度按页面记忆。</li>
+      <li><strong>缩进</strong>：12px/级，3 级封顶；第 4 级起不再累加缩进，用路径提示行表达归属。</li>
+      <li><strong>行内</strong>：只保留一个 <code>⋯</code> 操作入口；名称最多两行；计数常显。</li>
+      <li><strong>触屏/平板</strong>：不做拖拽，改用「窄/中/宽」预设；手机走弹层。</li>
+      <li><strong>手机</strong>：不做拖拽；「分类」按钮打开底部弹层，弹层内保留<strong>完整分类树</strong>（不是逐级钻取），选中后定位右侧并关闭；每行 <code>⋯</code> 打开操作面板。</li>
+      <li><strong>全局观不变</strong>：任何设备都不把树拆成“一次只看一层”的面包屑导航；路径行只做上下文提示。</li>
+    </ul>
+  </div>
+  <div class="note-card">
+    <h3>请重点确认</h3>
+    <ul>
+      <li>桌面切到「现状」再切「方案 A」，5 级长名称的可读性差异是否达到预期。</li>
+      <li>拖动分隔条、双击复位、窄/中/宽预设是否符合操作习惯。</li>
+      <li>切到「手机 390px」，打开「分类」弹层：全树是否仍能把握全局；行点击与 <code>⋯</code> 是否符合预期。</li>
+      <li>移动端是否接受“不做拖拽、用弹层 + 预设宽度”的取舍。</li>
+    </ul>
+  </div>
+  <div class="note-card">
+    <h3>不在本次范围 <span class="tag">TODO</span></h3>
+    <ul>
+      <li><strong>TAGS 体系</strong>：用户 2026-11-16 提出后续考虑，模型/与分类的关系/批量打标/权限尚未定义；本期不预留半成品字段，待单独开 spec。</li>
+      <li>树内搜索、路径搜索可作为后续增强，不在本期确认范围。</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var KEY = "sqlreport_split_width_config_reports";
+  var DEFAULT_W = 300;
+  var MIN_W = 220;
+  var MAX_W = 420;
+
+  var shell = document.getElementById("demoShell");
+  var split = document.getElementById("split");
+  var resizer = document.getElementById("resizer");
+  var tree = document.getElementById("tree");
+  var sheetTree = document.getElementById("sheetTree");
+  var rightPane = document.getElementById("rightPane");
+  var sheet = document.getElementById("catSheet");
+  var backdrop = document.getElementById("sheetBackdrop");
+  var actionMenu = document.getElementById("actionMenu");
+  var toastEl = document.getElementById("toast");
+  var openSheetBtn = document.getElementById("openSheet");
+  var curPath = document.getElementById("curPath");
+  var toastTimer = null;
+
+  var mode = "proposed";
+
+  var ICON_FOLDER = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>';
+  var ICON_CHART = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l3-3 2 2 4-5"/></svg>';
+
+  var TREE = [
+    { id: 1, name: "威渔台", count: 1, children: [
+      { id: 2, name: "日常统计", count: 4, children: [
+        { id: 3, name: "大屏数据", count: 1, children: [
+          { id: 4, name: "2楼大屏", count: 4, active: true, children: [
+            { id: 5, name: "自助服务顾问大屏（华东区）", count: 2 },
+            { id: 6, name: "阳光房按摩大屏", count: 2 }
+          ]},
+          { id: 7, name: "三权看板", count: 4 },
+          { id: 8, name: "PM与威渔台数据看板", count: 2 }
+        ]},
+        { id: 9, name: "基座表", count: 8, children: [
+          { id: 10, name: "项目数据", count: 3 },
+          { id: 11, name: "汇筑旧表", count: 4 }
+        ]}
+      ]}
+    ]},
+    { id: 12, name: "区域销售", count: 6, children: [
+      { id: 13, name: "华东区域销售看板（含渠道拆分）", count: 4, children: [
+        { id: 14, name: "门店维度", count: 3, children: [
+          { id: 15, name: "直营门店日汇总", count: 2 }
+        ]},
+        { id: 16, name: "渠道维度", count: 2 }
+      ]},
+      { id: 17, name: "未分组报表", count: 2 }
+    ]}
+  ];
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function renderTree(nodes, depth, parentPath, prefix) {
+    var html = "";
+    nodes.forEach(function (n) {
+      var path = parentPath.concat([n.name]);
+      var kids = n.children || [];
+      var deep = depth >= 3;
+      var cls = "cat" + (deep ? " deep" : "") + (n.active ? " active" : "");
+      var target = "cat-block-" + n.id;
+      var kidId = prefix + "-kids-" + n.id;
+      html += '<div class="' + cls + '" data-id="' + n.id + '" data-target="' + target +
+        '" data-depth="' + depth + '" data-path="' + esc(path.join(" / ")) +
+        '" role="treeitem" tabindex="0">';
+      if (kids.length) {
+        html += '<button type="button" class="cat-expand" aria-expanded="true" ' +
+          'data-kids="' + kidId + '" title="折叠/展开子分类">' +
+          '<span class="chev">▾</span></button>';
+      } else {
+        html += '<span class="cat-expand-space" aria-hidden="true"></span>';
+      }
+      html += (kids.length ? ICON_FOLDER : ICON_CHART);
+      html += '<span class="nm-wrap"><span class="nm" title="' + esc(path.join(" / ")) + '">' +
+        esc(n.name) + "</span>";
+      if (deep) {
+        html += '<span class="cat-path" title="' + esc(path.slice(0, -1).join(" / ")) + '">' +
+          esc(path.slice(0, -1).join(" / ")) + "</span>";
+      }
+      html += "</span>";
+      html += '<span class="cnt">' + n.count + "</span>";
+      html += '<span class="ops ops-full">' +
+        '<button type="button" data-act="上移" title="上移">↑</button>' +
+        '<button type="button" data-act="下移" title="下移">↓</button>' +
+        '<button type="button" data-act="编辑" title="编辑分类">✎</button>' +
+        '<button type="button" class="danger" data-act="删除" title="删除分类">✕</button>' +
+        "</span>";
+      html += '<span class="ops ops-more">' +
+        '<button type="button" class="cat-more" title="更多操作" aria-haspopup="menu">⋯</button>' +
+        "</span>";
+      html += "</div>";
+      if (kids.length) {
+        var cap = depth >= 2 ? " cap" : "";
+        html += '<div class="kids on' + cap + '" id="' + kidId + '">' +
+          renderTree(kids, depth + 1, path, prefix) + "</div>";
+      }
+    });
+    return html;
+  }
+
+  function renderBlocks(nodes, depth, parentPath) {
+    var html = "";
+    nodes.forEach(function (n) {
+      var path = parentPath.concat([n.name]);
+      var rows = "";
+      var nRows = Math.max(1, Math.min(n.count, 3));
+      for (var i = 0; i < nRows; i++) {
+        rows += '<div class="rpt-row"><span class="nm">' + esc(n.name) +
+          " · 示例报表 " + (i + 1) + '</span><span class="chip">分页 20</span></div>';
+      }
+      html += '<section class="cat-block" id="cat-block-' + n.id + '">' +
+        '<div class="cat-head"><span class="cat-name">' + esc(n.name) +
+        '</span><span class="badge">' + n.count + " 个报表</span></div>" +
+        '<div class="cat-body">' + rows + "</div></section>";
+      if (n.children) html += renderBlocks(n.children, depth + 1, path);
+    });
+    return html;
+  }
+
+  tree.innerHTML = renderTree(TREE, 0, [], "t");
+  sheetTree.innerHTML = renderTree(TREE, 0, [], "s");
+  rightPane.innerHTML = renderBlocks(TREE, 0, []);
+
+  /* ------------------------------------------------ 宽度 */
+  function isMobile() {
+    return shell.classList.contains("mobile");
+  }
+
+  function readWidth() {
+    try {
+      var v = parseInt(localStorage.getItem(KEY), 10);
+      return isNaN(v) ? DEFAULT_W : v;
+    } catch (e) {
+      return DEFAULT_W;
+    }
+  }
+
+  function currentWidth() {
+    var v = parseInt(getComputedStyle(split).getPropertyValue("--split-left"), 10);
+    return isNaN(v) ? DEFAULT_W : v;
+  }
+
+  function setWidth(w, persist) {
+    var max = Math.min(MAX_W, Math.round(split.clientWidth * 0.45));
+    if (max < MIN_W) max = MIN_W;
+    w = Math.max(MIN_W, Math.min(max, Math.round(w)));
+    split.style.setProperty("--split-left", w + "px");
+    resizer.setAttribute("aria-valuenow", String(w));
+    document.querySelectorAll("#presetGroup button").forEach(function (b) {
+      b.classList.toggle("active", parseInt(b.dataset.width, 10) === w);
+    });
+    if (persist) {
+      try {
+        localStorage.setItem(KEY, String(w));
+      } catch (e) {
+        toast("宽度记忆不可用（" + ((e && e.name) || e) + "）：仅本页有效");
+      }
+    }
+  }
+
+  setWidth(readWidth(), false);
+
+  var dragging = false;
+  var startX = 0;
+  var startW = 0;
+
+  resizer.addEventListener("pointerdown", function (e) {
+    if (isMobile() || mode !== "proposed") return;
+    dragging = true;
+    startX = e.clientX;
+    startW = currentWidth();
+    try { resizer.setPointerCapture(e.pointerId); } catch (err) {}
+    document.body.classList.add("is-resizing");
+    e.preventDefault();
+  });
+
+  resizer.addEventListener("pointermove", function (e) {
+    if (!dragging) return;
+    setWidth(startW + (e.clientX - startX), false);
+  });
+
+  function endDrag() {
+    if (!dragging) return;
+    dragging = false;
+    document.body.classList.remove("is-resizing");
+    setWidth(currentWidth(), true);
+  }
+  resizer.addEventListener("pointerup", endDrag);
+  resizer.addEventListener("pointercancel", endDrag);
+
+  resizer.addEventListener("dblclick", function () {
+    if (isMobile() || mode !== "proposed") return;
+    setWidth(DEFAULT_W, true);
+    toast("已恢复默认宽度 " + DEFAULT_W + "px");
+  });
+
+  resizer.addEventListener("keydown", function (e) {
+    if (mode !== "proposed") return;
+    var step = 16;
+    if (e.key === "ArrowLeft") {
+      setWidth(currentWidth() - step, true);
+      e.preventDefault();
+    } else if (e.key === "ArrowRight") {
+      setWidth(currentWidth() + step, true);
+      e.preventDefault();
+    } else if (e.key === "Home") {
+      setWidth(MIN_W, true);
+      e.preventDefault();
+    } else if (e.key === "End") {
+      setWidth(MAX_W, true);
+      e.preventDefault();
+    }
+  });
+
+  document.querySelectorAll("#presetGroup button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      if (mode !== "proposed" || isMobile()) return;
+      setWidth(parseInt(b.dataset.width, 10), true);
+    });
+  });
+
+  document.getElementById("resetWidth").addEventListener("click", function () {
+    setWidth(DEFAULT_W, true);
+    toast("已恢复默认宽度 " + DEFAULT_W + "px");
+  });
+
+  window.addEventListener("resize", function () {
+    if (!isMobile() && mode === "proposed") setWidth(currentWidth(), false);
+  });
+
+  /* ------------------------------------------------ 模式 / 设备 */
+  function setMode(m) {
+    mode = m;
+    shell.dataset.mode = m;
+    document.querySelectorAll("[data-mode-btn]").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.modeBtn === m);
+    });
+    resizer.classList.toggle("is-hidden", !(m === "proposed" && !isMobile()));
+    if (m === "current") {
+      split.style.removeProperty("--split-left");
+    } else {
+      setWidth(readWidth(), false);
+    }
+    closeMenu();
+  }
+
+  document.querySelectorAll("[data-mode-btn]").forEach(function (b) {
+    b.addEventListener("click", function () { setMode(b.dataset.modeBtn); });
+  });
+
+  function setDevice(d) {
+    var mobile = d === "mobile";
+    shell.classList.toggle("mobile", mobile);
+    document.body.classList.toggle("mobile-preview", mobile);
+    document.querySelectorAll("[data-device-btn]").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.deviceBtn === d);
+    });
+    resizer.classList.toggle("is-hidden", !(!mobile && mode === "proposed"));
+    closeMenu();
+    closeSheet(true);
+    if (!mobile) setWidth(readWidth(), false);
+  }
+
+  document.querySelectorAll("[data-device-btn]").forEach(function (b) {
+    b.addEventListener("click", function () { setDevice(b.dataset.deviceBtn); });
+  });
+
+  /* ------------------------------------------------ 树交互 */
+  function toggleKids(btn) {
+    var kids = document.getElementById(btn.getAttribute("data-kids"));
+    if (!kids) return;
+    var open = kids.classList.toggle("on");
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  function selectNode(row, fromSheet) {
+    var id = row.getAttribute("data-id");
+    var path = row.getAttribute("data-path");
+    document.querySelectorAll("#tree .cat.active, #sheetTree .cat.active").forEach(function (x) {
+      x.classList.remove("active");
+    });
+    document.querySelectorAll('#tree .cat[data-id="' + id + '"], #sheetTree .cat[data-id="' + id + '"]').forEach(function (x) {
+      x.classList.add("active");
+    });
+    curPath.textContent = path;
+    document.getElementById("sheetPath").textContent = path;
+    var block = document.getElementById("cat-block-" + id);
+    if (block) {
+      block.classList.remove("row-highlight");
+      void block.offsetWidth;
+      block.classList.add("row-highlight");
+      block.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+    if (fromSheet) closeSheet();
+  }
+
+  function bindTree(root) {
+    root.addEventListener("click", function (e) {
+      var exp = e.target.closest(".cat-expand");
+      if (exp) {
+        e.stopPropagation();
+        toggleKids(exp);
+        return;
+      }
+      var more = e.target.closest(".cat-more");
+      if (more) {
+        e.stopPropagation();
+        var row = more.closest(".cat");
+        openMenu(row, more);
+        return;
+      }
+      var op = e.target.closest(".ops-full button");
+      if (op) {
+        e.stopPropagation();
+        var r = op.closest(".cat");
+        toast("（演示）" + op.getAttribute("data-act") + "：" + r.getAttribute("data-path"));
+        return;
+      }
+      var cat = e.target.closest(".cat");
+      if (cat && root.contains(cat)) {
+        selectNode(cat, root.id === "sheetTree");
+      }
+    });
+    root.addEventListener("keydown", function (e) {
+      var cat = e.target.closest && e.target.closest(".cat");
+      if (!cat || !root.contains(cat)) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        selectNode(cat, root.id === "sheetTree");
+      } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        var btn = cat.querySelector(".cat-expand");
+        if (btn) {
+          e.preventDefault();
+          toggleKids(btn);
+        }
+      }
+    });
+    root.addEventListener("dblclick", function (e) {
+      var cat = e.target.closest(".cat");
+      if (!cat) return;
+      var btn = cat.querySelector(".cat-expand");
+      if (btn) toggleKids(btn);
+    });
+  }
+
+  bindTree(tree);
+  bindTree(sheetTree);
+
+  /* ------------------------------------------------ 操作菜单 */
+  var MENU_ITEMS = [
+    { act: "up", label: "上移" },
+    { act: "down", label: "下移" },
+    { act: "edit", label: "编辑分类" },
+    { act: "add", label: "新增子分类" },
+    { act: "move", label: "移动到…" },
+    { act: "del", label: "删除分类", danger: true }
+  ];
+
+  function closeMenu() {
+    actionMenu.classList.remove("on");
+    actionMenu.innerHTML = "";
+  }
+
+  function openMenu(row, btn) {
+    closeMenu();
+    actionMenu.innerHTML = MENU_ITEMS.map(function (it) {
+      if (it.act === "del") {
+        return '<div class="sep" aria-hidden="true"></div><button type="button" role="menuitem" class="danger" data-act="' + it.act + '">' + it.label + "</button>";
+      }
+      return '<button type="button" role="menuitem" data-act="' + it.act + '">' + it.label + "</button>";
+    }).join("");
+    actionMenu.classList.add("on");
+
+    if (document.body.classList.contains("mobile-preview")) {
+      actionMenu.style.left = "";
+      actionMenu.style.top = "";
+    } else {
+      var r = btn.getBoundingClientRect();
+      var w = 190;
+      var left = Math.min(r.left, window.innerWidth - w - 8);
+      var top = r.bottom + 6;
+      if (top + 260 > window.innerHeight) top = Math.max(8, r.top - 266);
+      actionMenu.style.left = Math.max(8, left) + "px";
+      actionMenu.style.top = top + "px";
+    }
+    actionMenu.dataset.path = row.getAttribute("data-path");
+    actionMenu.dataset.id = row.getAttribute("data-id");
+  }
+
+  actionMenu.addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-act]");
+    if (!b) return;
+    e.stopPropagation();
+    toast("（演示）" + b.textContent.trim() + "：" + (actionMenu.dataset.path || ""));
+    closeMenu();
+  });
+
+  document.addEventListener("click", function (e) {
+    if (!actionMenu.classList.contains("on")) return;
+    if (e.target.closest("#actionMenu")) return;
+    if (e.target.closest(".cat-more")) return;
+    closeMenu();
+  });
+
+  /* ------------------------------------------------ 手机弹层 */
+  function openSheet() {
+    if (!isMobile()) return;
+    var active = document.querySelector("#tree .cat.active");
+    document.getElementById("sheetPath").textContent = active ? active.getAttribute("data-path") : "全部报表";
+    sheet.classList.add("on");
+    backdrop.classList.add("on");
+    openSheetBtn.setAttribute("aria-expanded", "true");
+    setTimeout(function () {
+      var f = document.getElementById("sheetClose");
+      if (f) f.focus();
+    }, 0);
+  }
+
+  function closeSheet(silent) {
+    if (!sheet.classList.contains("on")) return;
+    sheet.classList.remove("on");
+    backdrop.classList.remove("on");
+    openSheetBtn.setAttribute("aria-expanded", "false");
+    if (!silent) {
+      try { openSheetBtn.focus({ preventScroll: true }); } catch (e) { try { openSheetBtn.focus(); } catch (e2) {} }
+    }
+  }
+
+  openSheetBtn.addEventListener("click", openSheet);
+  document.getElementById("sheetClose").addEventListener("click", function () { closeSheet(); });
+  document.getElementById("sheetClose2").addEventListener("click", function () { closeSheet(); });
+  backdrop.addEventListener("click", function () { closeSheet(); });
+
+  sheet.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeSheet();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    var f = sheet.querySelectorAll('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    if (!f.length) return;
+    var first = f[0];
+    var last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      closeMenu();
+      closeSheet();
+    }
+  });
+
+  /* ------------------------------------------------ 轻提示 */
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("on");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      toastEl.classList.remove("on");
+    }, 1900);
+  }
+})();
+</script>
+</body>
+</html>

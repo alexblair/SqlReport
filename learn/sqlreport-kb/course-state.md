@@ -38,16 +38,21 @@
 | 导出默认 gbk、先截断后筛 | mastered | 改导出 |
 | 双引擎迁移三处同步 | mastered | 改表 |
 | API Key 语义（公开 vs 全禁）、CORS 空≠允许 | mastered | 改鉴权/跨域 |
+| API 关联报表切换：GET 重载初始化、保存才迁移 `report_id` | mastered | 改端点表单/归属；切换动作禁止写库（05 卷「管理 UI」） |
 | render 单一来源 + 嵌套 form | mastered | 新 UI |
 | ui-redesign / UI v2「石墨·鸢尾」布局与组件口径 | mastered | 改页面布局/组件/CSS 前读 06 卷与 visual-spec |
 | vendor hash = CSS+JS 拼接哈希 | mastered | 改 CSS/JS |
 | L1/L2/L3 + 保活先算后换 | mastered | 改缓存 |
 | scheduler exclusions ≠ nested_filter | mastered | 改调度 |
-| 审计四类 type | mastered | 改审计 |
+| 审计 type（含 `cors` 拦截诊断） | mastered | 改审计 |
 | unittest 入口 + `-t .` 隔离（硬性 #8） | mastered | 跑全量测试时 |
 | 测试范围递进 + 分段全量防超时 + 禁反复全量 | mastered | 改测试流程 |
 | 同一问题失败 2 次停手、根因优先再改（硬性 #12） | mastered | 调试卡住时 |
 | UI 先可交互 HTML 确认、严格按确认稿（硬性 #17） | mastered | 设计稿/UI 优化 |
+| 嵌套筛选「值怎么写」三层帮助：入口显隐（字段/为空不渲染）、L1 过滤 + 预览、L2 搜索、`data-fill` 锚点 `nfHelpTarget` | mastered | 改 filter_help / 嵌套构建器 / 帮助样式时；预览 JS 与 `resolve_expression` 必须同步 |
+| 空规则/无配置时【应用嵌套筛选】= 无操作（根分组空不报错、不提交）；仅「有内容但子分组空」拦截 | mastered | 改 nfValidate / applyNestedFilter 时；E2E `nested-empty-apply-check.mjs` |
+| BUG 先第一性原理 + 根因自证：分层 → 可观测预测 → 最小探针 RED→GREEN（硬性 #24） | mastered | 现象「改了没变化」/只改变手感时 |
+| PC 与移动端交互意图一致（差异仅承载方式）；两端都测，列允许理由（硬性 #25） | mastered | 任何交互/BUG 复查；弹层/滚动容器差异时 |
 | `cache_info.source` / `snapshot_written` 取数来源标注 | mastered | 改缓存徽标时 |
 | 派生态缓存（C-3）挂 `CachedResult`、零失效 | mastered | 改 transform / 加缓存层 |
 | 导出并入三层缓存（C-4） | mastered | 改导出 |
@@ -81,7 +86,7 @@ kb=<repo>/docs/compose/knowledge/   # 仓库根相对；主目录可变，勿写
 index=codegraph ok（计数与版本以 docs/compose/knowledge/README.md 为准）
 sources=code+AGENTS+README+explore agents
 gaps=none blocking
-last_sync=2026-10-19（报表 17 写判定误报修复 + 执行失败错误引导体系：所有失败页三段式引导与【编辑】入口；更早的 last_sync 流水已压缩）
+last_sync=2026-10-19（报表 17 写判定误报修复 + 执行失败错误引导体系：所有失败页三段式引导与【编辑】入口；2026-11-18 增补 API CORS 拦截审计日志 type=cors；更早的 last_sync 流水已压缩）
 ```
 
 > 变更史归档在 `docs/compose/reports/` 与各 spec；本文件只保留当前状态。

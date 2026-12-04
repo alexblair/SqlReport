@@ -23,6 +23,9 @@
 | `veil-check.mjs` | 全站「有没有全屏遮挡物」（遮罩/抽屉/对话框默认必须隐藏） | `CDP_PORT=9411 node scripts/ui-v2/e2e/veil-check.mjs` |
 | `sort-check2.mjs` | 排序在缓存报表与 20 万行报表上都生效、耗时 | `CDP_PORT=9411 node scripts/ui-v2/e2e/sort-check2.mjs` |
 | `swap-reinit.mjs` | **无刷新换页后**拖拽/排序/导出联动/嵌套筛选是否仍可用（换页重初始化回归） | `CDP_PORT=9411 node scripts/ui-v2/e2e/swap-reinit.mjs` |
+| `nested-help-check.mjs` | 嵌套筛选「值怎么写」三层帮助：字段/为空不渲染入口、PC 浮层/侧栏、平板 60vh、移动 85vh、按 op/vtype 过滤、实时解析预览、data-fill 填入、Esc/遮罩/✕ 关闭与焦点归还 | `CDP_PORT=9411 node scripts/ui-v2/e2e/nested-help-check.mjs`（支持 `BASE=`、`REPORT_ID=`、`OUT=`） |
+| `nested-copy-row-check.mjs` | 嵌套条件【复制一行】：根层/嵌套分组/深拷贝/连点/换页重放/390px 移动端 | `CDP_PORT=9411 node scripts/ui-v2/e2e/nested-copy-row-check.mjs`（支持 `BASE=`、`REPORT_ID=`） |
+| `nested-empty-apply-check.mjs` | 空规则/无配置时点【应用嵌套筛选】：不弹「存在空分组」、不提交、不改规则；连点/换页/移动端一致，合法条件与「有内容但空子分组」仍按原逻辑 | `CDP_PORT=9411 node scripts/ui-v2/e2e/nested-empty-apply-check.mjs`（支持 `BASE=`、`REPORT_ID=`） |
 | `repro-sort-broken.mjs` | 用户复现步骤：隐藏列→应用→还原→应用→再排序 | `CDP_PORT=9411 node scripts/ui-v2/e2e/repro-sort-broken.mjs` |
 | `api-row-expand-check.mjs` | `/config/api-endpoints` 展开/收起（整页+换页态+多轮+组合）、两处分类树折叠、详情页接口页签 | `CDP_PORT=9411 node scripts/ui-v2/e2e/api-row-expand-check.mjs`（可加 `BASE=http://127.0.0.1:8098`） |
 | `mermaid-tab-check.mjs` | 备注页卡 mermaid：整页加载不渲染（隐藏页卡）→ 点备注渲染 → 第二/三次与跨页卡组合后几何不变 | `CDP_PORT=9411 REPORT_ID=42 node scripts/ui-v2/e2e/mermaid-tab-check.mjs` |
