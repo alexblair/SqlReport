@@ -48,7 +48,7 @@
 
 ## 交互改动验收（硬性 #17）
 
-来源：2026-09-30 用户实测「隐藏列 → 还原 → 再排序 → 拖拽报废」跨 3 轮反馈才定位；根因不在某一行，而在验收方式——只做「整页加载后点一次」，看不见换页态、组合操作、第二次交互。完整复盘：`docs/compose/reports/ui-v2-retrospective.md`。
+来源：2026-09-30「隐藏→还原→再排序→拖拽报废」跨 3 轮反馈；根因是只验「整页加载点一次」，漏了换页态/二次操作/组合序列。复盘：`docs/compose/reports/ui-v2-retrospective.md`。
 
 ### 提交前逐条过（缺一即未完成）
 
@@ -73,13 +73,14 @@
 | 整页被「查询中…」遮罩盖住 | 同规则内 `display` 被后面的声明覆盖（先 `display:none` 后 `display:flex`，后者胜） | `TestOverlayDefaultsHidden` + `TestNoDuplicateDeclarations` |
 | 面板/对话框/展开区点不开 | 元素级类名契约缺失：JS 切 `.on` 而 CSS 只认 `.open`/`.show`（`.api-more.on`、`.tree .kids.on` 同款） | `TestRevealClassContracts` + `TestJsToggledClassesHaveStyles`；E2E `scripts/ui-v2/e2e/api-row-expand-check.mjs` |
 | 按钮能点、拖拽/下拉失效 | 换页只 `innerHTML` 替换：不执行内联脚本、不重跑初始化 | `TestNoRefreshSwapReinit` + `TestPageInitRegistration` |
+| 为空改需值后值控件仍灰 | `nfSetOp` 需值分支只 `nfSyncJson`，JSON 变而节点未重绘，旧 `disabled` 残留 | `TestNestedFilterOperatorSwitch`（真 V8 断言重绘 + 解除 disabled；须始终 `nfRender()`） |
 | 「按钮点了没反应」且控制台无 Log 错误 | JS 块注释里出现 `*/`（如写通配符 `f_*/op_*`），注释提前结束、整块脚本语法错误 | `TestInlineJsSyntax`（`node --check`） |
 | 组合操作后 `cols`/`nested_filter` 被静默清空 | 字段设置/排序各自重建 URL，未走统一构造 | `buildReportUrl(overrides)` 单一构造 + `tests/test_report.py::test_apply_sort_settings_preserves_filters_and_cols` |
 | 排序项序号从 2 起、`moveSortItem` 越界判断失真 | `#sortList` 占位块未受管，`list.children` 下标整体错位 | `TestNoRefreshSwapReinit::test_sort_placeholder_managed`（`syncSortEmptyState`） |
 | 「修复上线了但用户那儿还是坏的」 | HTML 响应未禁缓存，标签页长期跑旧内联脚本 | `TestHtmlFreshness`（`Cache-Control: no-store`） |
 | 隐藏页卡里的 mermaid 流程图永远空白（16×16 空框） | `startOnLoad:true` 在 window load 渲染 `display:none` 页卡，量测全 0 并打 `data-processed`，事后 `mermaid.run` 直接跳过 | `TestMermaidTabRenderContract`（须 `startOnLoad:false`，`gotoTab`/`initReportPage` 调 `renderTabMermaid`）+ `scripts/ui-v2/e2e/mermaid-tab-check.mjs` |
 | SQL 编辑框整段没有滚动条（长 SQL 被裁） | `.sql-editor` 按「容器」写带 `overflow:hidden`，而生产把该类直接挂在 textarea 上 | `TestSqlEditorScrollContract`（`.sql-editor` 永不设 overflow，滚动契约归 `.sql-textarea{overflow:auto}`）；复测 `scripts/ui-v2/e2e/probe_computed_style.py` |
-| **删除/禁用按钮的确认框不弹，直接执行（数据安全）** | **HTML 转义误用于 JS 上下文**：`_escape` 产出 `&#x27;`，浏览器解析属性时解码回 `'` → JS 语法错，`onsubmit` 为 null → 表单直接提交；名称含 `'`/`\` 结尾时触发 | `TestDeleteConfirmJsEscape` + `TestToggleConfirmJsEscape`（真 exec 生成的 JS）；**契约：JS 上下文 `_escape(_js_str(raw))`，调用点传原文** |
+| **删除/禁用按钮确认框不弹直接提交** | **HTML 转义误用 JS 上下文**：`_escape` 的 `&#x27;` 被浏览器解码回 `'` → JS 语法错、`onsubmit` null；名称含 `'`/`\` 结尾触发 | `TestDeleteConfirmJsEscape` + `TestToggleConfirmJsEscape`；**契约：JS 上下文 `_escape(_js_str(raw))`，传原文** |
 | **文本框聚焦后文字消失（深色代码面被翻白）** | 通用 `input:focus,select:focus,textarea:focus` 把 `background` 设为 `var(--bg-surface)`，特异性 (0,1,1) 高于 `.code-textarea` (0,1,0) → 深底浅字框变白底浅字，对比度 14.88:1 → **1.25:1** | `TestFocusDoesNotBreakCodeSurface`（按 CSS 规则实算对比度，不钉类名）；**契约：以 `--code-bg` 为底的控件必须自带 `:focus` 高特异性回写底色** |
 | **卡片视图下折叠「作用到下一级」、本级折不掉** | `.cat-block.collapsed > .cat-body` 漏了本级**卡片体** `.cat-cards`；且 `toggleCatBlock` 必须只切「按钮所属的那一个」块 | `TestCategoryCollapseScopedToOwnLevel`（折叠规则必须同时覆盖 `.cat-body`/`.cat-cards`/`.cat-children`；toggle 不得出现 `querySelectorAll`/`children`/`nextElementSibling`） |
 | **点分类树层级只折叠、无法定位右侧分组** | 树行 `onclick` 直接切 `.kids` 的 `.on`，把「定位」与「折叠」两件事混在一次点击里；两棵树（`/config/reports` 左树与报表中心 `#rc-tree`）行为还不一致 | `TestCategoryTreeLocatesRightPane` + `TestTreeRowClickConsistency`；**契约：行点击 = 本树主职责（定位/筛选），折叠只归独立箭头（`.cat-expand` / `[data-chevron]`）**；E2E `scripts/ui-v2/e2e/cat-focus-check.mjs` |
@@ -89,9 +90,9 @@
 
 **已评估并否决的改造（勿重做）**：
 
-- ❌ **内联 `on*` 改事件委托**：`innerHTML` 重解析天然存活 + `_reinitAfterSwap` 已兜底；改委托要动拖拽高风险区，收益不足。
+- ❌ **内联 `on*` 改事件委托**：`innerHTML` 存活 + `_reinitAfterSwap` 已兜底；改委托动拖拽高风险区，收益不足。
 - ❌ **类名全量迁 `data-*`**：已有 3 道门禁覆盖，1470 行 CSS churn 不值；`ALLOW`/`ALIASES` 已分离。
-- ❌ **`addEventListener` 守卫门禁**：误报 92%，负收益。
+- ❌ **`addEventListener` 守卫门禁**：误报 92%。
 
 ## 其他硬约定（压缩；组件/页面/DOM 细节见 `render.py`，codegraph 可查符号）
 

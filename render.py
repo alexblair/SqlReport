@@ -1853,7 +1853,10 @@ def build_nested_filter_builder_html(all_columns: list[str], nested_filter=None)
         "function nfSetAndOr(sel){var n=nfGetNode(sel.closest('[data-path]').dataset.path);n.op=sel.value;nfSyncJson();}\n"
         "function nfSetCol(sel){var n=nfGetNode(sel.closest('[data-path]').dataset.path);n.col=sel.value;nfSyncJson();}\n"
         "function nfSetOp(sel){var n=nfGetNode(sel.closest('[data-path]').dataset.path);n.op=sel.value;"
-        "if(n.op==='isempty'||n.op==='notempty'){n.value='';nfRender();}else{nfSyncJson();}}\n"
+        # 操作符决定值控件的形态（无需值 → 需值必须重建 DOM）；只同步 JSON 会留下 disabled 旧行
+        # （2026-12-09 BUG，对齐 2026-11-26/12-04 确认稿的 nfSetOp）。
+        "if(n.op==='isempty'||n.op==='notempty')n.value='';"
+        "nfRender();}\n"
         "function nfSetVType(sel){var n=nfGetNode(sel.closest('[data-path]').dataset.path);nfNormLeaf(n);n.value_type=sel.value;if(n.value_type==='field')n.value='';nfRender();}\n"
         "function nfSetVal(inp){var n=nfGetNode(inp.closest('[data-path]').dataset.path);n.value=inp.value;nfSyncJson();if(typeof nfHelpRefreshPreview==='function')nfHelpRefreshPreview();}\n"
         "function nfAddCond(btn){var n=nfGetNode(btn.closest('[data-path]').dataset.path);n.conditions.push({col:'',op:'contains',value:'',value_type:'literal'});nfRender();}\n"

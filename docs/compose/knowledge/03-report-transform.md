@@ -107,6 +107,9 @@ report.allow_write 与 sql_contains_write(sql)
 - `preset_cases`：DEBUG 导入夹具；upsert 不删多余行。
 - `json_template`：`{{data}}` 单结果 / `{{results}}` 全结果键集不同；校验须传 `keys`。
 - `markdown_render.render_markdown`：消毒 HTML 单一来源；mermaid 预提取；memo/描述共用。报表页 mermaid 须「页卡可见」时才渲染（隐藏容器里渲染会退化成空图并打 `data-processed`），失败模式见 `06-ui-interactions.md`。
+  - 渲染前 `_preprocess_src`：fenced code 原文不动；无配对闭合标签的 ASCII `<tag>`（如 SQL 占位符 `<id>`）转义为 `&lt;tag&gt;` 字面文本。
+  - `_normalize_lists` 补列表边界：列表项前补空行、4+ 空格缩进压到顶格、顶格正文出现时结束列表；缩进 ≥4 的续行仍属于列表项。否则「正文 + 紧跟的 `- `/`1. `」与「列表项 + 紧跟的顶格正文」都是 lazy continuation：前者退化成文字，后者被吞进上一个 `<li>` 让两组列表粘连（2026-12-09「口径来源/前端列头」段根因）。
+  - sanitize 错误恢复：void 标签在跳过态仍输出、结束标签向下找同名项并弹出其上未闭合项。根因（2026-12-09 报表备注 BUG）：`<id>` 被 markdown 当 raw HTML 透传且无 `</id>`，非法标签永久留在跳过栈，吞掉其后所有 `<br>`/`</p>`，表现为「后半段换行丢失 + 列表消失」。
 
 ## 调度排除 ≠ 嵌套筛选
 

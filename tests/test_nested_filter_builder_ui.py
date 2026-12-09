@@ -122,14 +122,8 @@ class TestNestedFilterHelpEntry(unittest.TestCase):
         self.assertIn("closest('[data-fill]')", self.html)
 
 
-class TestNestedFilterEmptyState(unittest.TestCase):
-    """空规则/空分组点【应用嵌套筛选】的行为（BUG 2026-12-04）。
-
-    规则被清空或从未配置时，构建器根分组自然为空；此时点应用必须无提示、
-    不提交、不改动现有规则（构建器不干预规则）。只有「已有内容但某分组为空」
-    才继续要求修正。用真实 V8 执行构建器内联 JS（无 node 时 skip），避免只做
-    字符串断言。
-    """
+class BuilderJsTestCase(unittest.TestCase):
+    """用真实 V8 执行构建器内联 JS（无 node 时 skip），避免只做字符串断言。"""
 
     @classmethod
     def setUpClass(cls):
@@ -160,6 +154,15 @@ class TestNestedFilterEmptyState(unittest.TestCase):
                               text=True, timeout=30)
         self.assertEqual(proc.returncode, 0, f"node 执行失败：{proc.stderr}")
         return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+class TestNestedFilterEmptyState(BuilderJsTestCase):
+    """空规则/空分组点【应用嵌套筛选】的行为（BUG 2026-12-04）。
+
+    规则被清空或从未配置时，构建器根分组自然为空；此时点应用必须无提示、
+    不提交、不改动现有规则（构建器不干预规则）。只有「已有内容但某分组为空」
+    才继续要求修正。
+    """
 
     def test_empty_root_is_valid_and_apply_is_noop(self):
         """空根分组不是错误；点应用不弹窗、不提交、不写 nested_filter。"""
@@ -205,6 +208,88 @@ class TestNestedFilterEmptyState(unittest.TestCase):
         self.assertEqual(out["alerts"], [])
         self.assertEqual(out["submits"], 1)
         self.assertEqual(json.loads(out["value"])["conditions"][0]["value"], "x")
+
+
+class TestNestedFilterOperatorSwitch(BuilderJsTestCase):
+    """操作符切换必须重建行（BUG 2026-12-09）。
+
+    现象：选「为空」并应用后，把操作符改成「大于等于」，值类型下拉与值输入框
+    仍是 disabled 旧行。根因在 DOM 契约层：nfSetOp 的需值分支只调 nfSyncJson，
+    JSON/状态变了但节点没重绘。断言同时覆盖状态、JSON 与实际生成的 HTML。
+    """
+
+    def test_empty_to_gte_rebuilds_value_controls(self):
+        """为空 → 大于等于：值控件从 disabled 变为可输入，JSON 同步为 gte。"""
+        out = self._run(r"""
+        nfState={op:'and',conditions:[{col:'A',op:'isempty',value:'',value_type:'literal'}]};
+        nfRender();
+        const before=__els['nf-tree'].innerHTML;
+        nfSetOp({value:'gte',closest:function(){return {dataset:{path:'0'}};}});
+        const after=__els['nf-tree'].innerHTML;
+        console.log(JSON.stringify({
+          rerendered:after!==before,
+          beforeDisabled:before.indexOf('placeholder="该操作符无需值" disabled')>=0,
+          afterPlaceholderDisabled:after.indexOf('placeholder="该操作符无需值" disabled')>=0,
+          afterVtypeDisabled:/class="nf-vtype"[^>]* disabled/.test(after),
+          afterHasInput:after.indexOf('placeholder="值，可填 张* 或 now()"')>=0,
+          stateOp:nfState.conditions[0].op,
+          jsonOp:JSON.parse(__els['nf-json'].value).conditions[0].op
+        }));
+        """)
+        self.assertTrue(out["beforeDisabled"], "前置态应为无需值")
+        self.assertTrue(out["rerendered"], "切到需值操作符必须重建 DOM")
+        self.assertFalse(out["afterPlaceholderDisabled"], "不应残留无需值占位")
+        self.assertFalse(out["afterVtypeDisabled"], "值类型下拉必须可操作")
+        self.assertTrue(out["afterHasInput"], "值输入框必须可输入")
+        self.assertEqual(out["stateOp"], "gte")
+        self.assertEqual(out["jsonOp"], "gte")
+
+    def test_round_trip_empty_value_empty_value(self):
+        """三次连续切换（需值→空→需值）：每次 DOM 都跟随状态，旧值按语义清空。"""
+        out = self._run(r"""
+        nfState={op:'and',conditions:[{col:'A',op:'gte',value:'30',value_type:'literal'}]};
+        nfRender();
+        const sel=function(v){return {value:v,closest:function(){return {dataset:{path:'0'}};}};};
+        nfSetOp(sel('isempty'));
+        const afterEmpty=__els['nf-tree'].innerHTML;
+        nfSetOp(sel('gt'));
+        const afterGt=__els['nf-tree'].innerHTML;
+        console.log(JSON.stringify({
+          cleared:nfState.conditions[0].value==='',
+          emptyDisabled:afterEmpty.indexOf('placeholder="该操作符无需值" disabled')>=0,
+          gtEnabled:afterGt.indexOf('placeholder="值，可填 张* 或 now()"')>=0,
+          gtVtypeEnabled:!/class="nf-vtype"[^>]* disabled/.test(afterGt),
+          jsonOp:JSON.parse(__els['nf-json'].value).conditions[0].op
+        }));
+        """)
+        self.assertTrue(out["cleared"], "切到为空应清空旧值")
+        self.assertTrue(out["emptyDisabled"], "为空应禁用值控件")
+        self.assertTrue(out["gtEnabled"], "再切回大于应恢复输入框")
+        self.assertTrue(out["gtVtypeEnabled"], "再切回应恢复值类型下拉")
+        self.assertEqual(out["jsonOp"], "gt")
+
+    def test_value_ops_keep_value_and_field_select_rebuilt(self):
+        """需值操作符之间切换保留输入值；随后切「字段」值下拉也应可用。"""
+        out = self._run(r"""
+        nfState={op:'and',conditions:[{col:'A',op:'gte',value:'30',value_type:'literal'}]};
+        nfRender();
+        const sel=function(v){return {value:v,closest:function(){return {dataset:{path:'0'}};}};};
+        nfSetOp(sel('lte'));
+        const kept=nfState.conditions[0].value;
+        const first=__els['nf-tree'].innerHTML;
+        nfSetVType({value:'field',closest:function(){return {dataset:{path:'0'}};}});
+        const second=__els['nf-tree'].innerHTML;
+        console.log(JSON.stringify({
+          kept:kept,
+          firstInput:first.indexOf('value="30"')>=0,
+          fieldSelect:second.indexOf('class="nf-val" onchange="nfSetVal(this)"')>=0,
+          vtypeValue:nfState.conditions[0].value_type
+        }));
+        """)
+        self.assertEqual(out["kept"], "30")
+        self.assertTrue(out["firstInput"], "需值操作符之间切换应保留值")
+        self.assertTrue(out["fieldSelect"], "切到字段后值下拉应重建为可用")
+        self.assertEqual(out["vtypeValue"], "field")
 
 
 if __name__ == "__main__":

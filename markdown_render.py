@@ -5,17 +5,23 @@ markdown_render.py — Markdown 渲染单一来源模块
 消费点（报表备注 memo、未来的接口说明 description 等）共用，杜绝多实现漂移。
 
 安全模型：
-- markdown 库渲染（禁用 raw HTML 透传，codehilite 高亮 + fenced_code + tables + nl2br）
-- 渲染结果经白名单 sanitize（标准库 html.parser 自实现，不引 bleach）
+- markdown 库渲染（codehilite 高亮 + fenced_code + tables + nl2br），raw HTML 最终
+  由白名单 sanitize 拦截；无配对闭合标签的 <tag> 视作字面文本（&lt;tag&gt;），
+  避免 SQL 占位符 <id> 之类被当成 HTML 吞掉
+- 渲染结果经白名单 sanitize（标准库 html.parser 自实现，不引 bleach）；
+  sanitize 对未闭合标签做错误恢复，不让一个非法标签毒化后续全部标签
 - URL 协议白名单：仅 http/https/mailto/#；javascript:/data: 等危险协议
   → 对应 <a> 成对剥离，内部文本保留为纯文本
 - mermaid fenced 块输出 <pre class="mermaid">…</pre>（源码转义，不带 <code> 子元素：
   mermaid 11 的 run() 读取元素 innerHTML，套 <code> 会触发 UnknownDiagramError），
   由前端 mermaid.min.js 按需渲染
+- 渲染前归一化列表边界：列表项前补空行、4+ 空格缩进压到顶格、顶格正文出现时
+  结束列表（段落内缩进行原本被当作 lazy continuation，丢失列表语义）
 """
 
 import html.parser
 import html as html_mod
+import re
 
 import markdown as _markdown
 
@@ -63,10 +69,118 @@ _SAFE_URL_PROTOCOLS = ("http", "https", "mailto", "#")
 
 _MERMAID_PLACEHOLDER = '<div class="mermaid-placeholder-{idx}"></div>'
 
+# ASCII 标签名（如 <id>）会被 markdown 当 raw HTML 透传；无配对闭合标签时
+# 转义成字面文本，保留 SQL 占位符语义并避免污染 sanitize 的标签栈。
+_HTML_TAG_RE = re.compile(r'<(/?)([A-Za-z][A-Za-z0-9]*)(?:\s[^<>]*?)?(/?)>')
+_CODE_SPAN_RE = re.compile(r'`[^`\n]+`')
+_HTML_VOID_TAGS = frozenset({
+    "area", "base", "br", "col", "embed", "hr", "img", "input",
+    "link", "meta", "param", "source", "track", "wbr",
+})
+# '- '/'1. ' 列表项紧跟正文时是 lazy continuation，markdown 不会当列表；
+# 4+ 空格缩进的列表项还会被当成代码块，需压到顶格。
+_LIST_RE = re.compile(r'^(\s*)([-+*]|\d{1,9}[.)])\s+\S')
+
 # mermaid 前端资产（本地静态托管，版本锁 URL 随仓库提交）
 MERMAID_VENDOR_VERSION = "11.16.1"
 MERMAID_JS_URL = (f"/static/vendor/mermaid@{MERMAID_VENDOR_VERSION}"
                   "/mermaid.min.js")
+
+
+def _escape_unmatched_tags(text: str) -> str:
+    """把无配对闭合标签的 ASCII <tag> 转义成 &lt;tag&gt; 字面文本。
+
+    有闭合标签的真实 HTML（<div>…</div> / <script>…</script>）、void/自闭合
+    标签以及行内代码中的标签原样保留，仍交给白名单 sanitize 处理。
+    """
+    code_spans = [(m.start(), m.end()) for m in _CODE_SPAN_RE.finditer(text)]
+    tags = [
+        (m.start(), m.end(), m.group(2).lower(), bool(m.group(1)), bool(m.group(3)))
+        for m in _HTML_TAG_RE.finditer(text)
+    ]
+    paired: set[int] = set()
+    for i, (_, _, name, closing, self_closing) in enumerate(tags):
+        if closing or self_closing or name in _HTML_VOID_TAGS:
+            continue
+        for j in range(i + 1, len(tags)):
+            _, _, other, other_closing, _ = tags[j]
+            if other_closing and other == name:
+                paired.add(i)
+                paired.add(j)
+                break
+    pieces: list[str] = []
+    pos = 0
+    for i, (start, end, name, closing, self_closing) in enumerate(tags):
+        in_code = any(a <= start < b for a, b in code_spans)
+        if (i in paired or closing or self_closing
+                or name in _HTML_VOID_TAGS or in_code):
+            continue
+        pieces.append(text[pos:start])
+        pieces.append("&lt;" + text[start + 1:end - 1] + "&gt;")
+        pos = end
+    pieces.append(text[pos:])
+    return "".join(pieces)
+
+
+def _normalize_lists(text: str) -> str:
+    """补列表边界：列表项前/顶格正文前加空行，4+ 空格缩进压到顶格。
+
+    markdown 把「紧跟正文的列表项」和「紧跟列表项的顶格正文」都当 lazy
+    continuation：前者退化成普通文字，后者被吞进上一个 <li> 导致两组列表
+    粘连。缩进 ≥4 的续行仍属于当前列表项，保持不动。
+    """
+    lines = text.split("\n")
+    out: list[str] = []
+    prev_item = False
+    for line in lines:
+        m = _LIST_RE.match(line)
+        if m:
+            if out and out[-1].strip() and not prev_item:
+                out.append("")
+            indent = len(m.group(1))
+            if indent >= 4:
+                line = line[indent:]
+            out.append(line)
+            prev_item = True
+            continue
+        if not line.strip():
+            out.append(line)
+            prev_item = False
+            continue
+        cur_indent = len(line) - len(line.lstrip())
+        if prev_item and cur_indent <= 3:
+            out.append("")
+            prev_item = False
+        out.append(line)
+    return "\n".join(out)
+
+
+def _preprocess_src(src: str) -> str:
+    """渲染前预处理：fenced code 原文不动，其余做占位符转义与列表归一。"""
+    out_lines: list[str] = []
+    segment: list[str] = []
+    fence_open = False
+
+    def flush() -> None:
+        if not segment:
+            return
+        if fence_open:
+            out_lines.extend(segment)
+        else:
+            text = _escape_unmatched_tags(
+                _normalize_lists("\n".join(segment)))
+            out_lines.extend(text.split("\n"))
+        segment.clear()
+
+    for line in str(src).split("\n"):
+        if line.lstrip().startswith("```"):
+            flush()
+            out_lines.append(line)
+            fence_open = not fence_open
+        else:
+            segment.append(line)
+    flush()
+    return "\n".join(out_lines)
 
 
 def _is_safe_href(href: str) -> bool:
@@ -132,14 +246,17 @@ class _Sanitizer(html.parser.HTMLParser):
         self._out.append(f"</{tag}>")
 
     def handle_starttag(self, tag: str, attrs) -> None:
-        if self._in_skip:
+        # void 标签不承载子元素，跳过态下输出也安全；否则未闭合的非法标签
+        # 会把 nl2br 产生的 <br> 一并吞掉，表现为「后半段换行全丢」。
+        if self._in_skip and tag not in _VOID_TAGS:
             return
         if tag not in _ALLOWED_TAGS:
             self._stack.append((tag, True))
             return
         filtered = self._filter_attrs(tag, attrs)
         if filtered is None:
-            self._stack.append((tag, True))
+            if tag not in _VOID_TAGS:
+                self._stack.append((tag, True))
             return
         self._emit_start(tag, filtered)
         if tag not in _VOID_TAGS:
@@ -157,12 +274,18 @@ class _Sanitizer(html.parser.HTMLParser):
         self._emit_start(tag, filtered)
 
     def handle_endtag(self, tag: str) -> None:
-        if self._stack and self._stack[-1][0] == tag:
-            _, skip = self._stack.pop()
-            if not skip and not self._in_skip:
-                self._emit_end(tag)
+        # 错误恢复：未闭合的非法标签会留在栈中，若只看栈顶，后续 </p> 等
+        # 结束标签全被忽略，段落永远不闭合。向下找同名标签，弹出其上所有
+        # 未闭合项后按需输出结束标签。
+        idx = next((i for i in range(len(self._stack) - 1, -1, -1)
+                    if self._stack[i][0] == tag), None)
+        if idx is None:
             return
-        # 栈顶不匹配（HTML 结构错配）：静默忽略，避免产生不平衡标签
+        ancestor_skip = any(skip for _, skip in self._stack[:idx])
+        _, skip = self._stack[idx]
+        del self._stack[idx:]
+        if not ancestor_skip and not skip:
+            self._emit_end(tag)
 
     def handle_data(self, data: str) -> None:
         self._out.append(data)
@@ -243,6 +366,7 @@ def render_markdown(src: str | None) -> str:
     if not src or not str(src).strip():
         return ""
     preprocessed, blocks = _render_with_mermaid(src)
+    preprocessed = _preprocess_src(preprocessed)
     raw = _markdown.markdown(
         preprocessed,
         extensions=_MARKDOWN_EXTENSIONS,

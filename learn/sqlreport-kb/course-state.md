@@ -51,6 +51,7 @@
 | UI 先可交互 HTML 确认、严格按确认稿（硬性 #17） | mastered | 设计稿/UI 优化 |
 | 嵌套筛选「值怎么写」三层帮助：入口显隐（字段/为空不渲染）、L1 过滤 + 预览、L2 搜索、`data-fill` 锚点 `nfHelpTarget` | mastered | 改 filter_help / 嵌套构建器 / 帮助样式时；预览 JS 与 `resolve_expression` 必须同步 |
 | 空规则/无配置时【应用嵌套筛选】= 无操作（根分组空不报错、不提交）；仅「有内容但子分组空」拦截 | mastered | 改 nfValidate / applyNestedFilter 时；E2E `nested-empty-apply-check.mjs` |
+| 条件切换的值控件形态由 DOM 重建负责（JSON 同步 ≠ 重绘；`nfSetOp` 恒 `nfRender()`） | mastered | 改嵌套筛选操作符/值类型时；真 V8 探针 RED→GREEN + 回退反证（2026-12-09 BUG） |
 | BUG 先第一性原理 + 根因自证：分层 → 可观测预测 → 最小探针 RED→GREEN（硬性 #24） | mastered | 现象「改了没变化」/只改变手感时 |
 | PC 与移动端交互意图一致（差异仅承载方式）；两端都测，列允许理由（硬性 #25） | mastered | 任何交互/BUG 复查；弹层/滚动容器差异时 |
 | `cache_info.source` / `snapshot_written` 取数来源标注 | mastered | 改缓存徽标时 |
@@ -67,6 +68,7 @@
 | `INTO OUTFILE`/`INTO DUMPFILE` 属持久写 | mastered | 改写判定关键词时 |
 | 端到端压测噪声约 ±6%，收益须用隔离 A/B | practiced | 做性能对比时 |
 | 全量测试治理：慢用例治因 → 后台起跑 → 预算红线 | practiced | 新增慢用例/改全量时机时；数据见 `docs/compose/reports/test-fullrun-perf-20261020.md`（363s→42.5s）|
+| Markdown 渲染：`render_markdown` 占位符转义 + 列表边界归一 + sanitize 未闭合标签恢复 | mastered | 改备注/描述渲染时；`<id>` 曾毒化 sanitize 跳过栈；列表项/顶格正文缺空行会被 lazy continuation 粘连 |
 
 ## 复习队列
 
@@ -86,7 +88,7 @@ kb=<repo>/docs/compose/knowledge/   # 仓库根相对；主目录可变，勿写
 index=codegraph ok（计数与版本以 docs/compose/knowledge/README.md 为准）
 sources=code+AGENTS+README+explore agents
 gaps=none blocking
-last_sync=2026-10-19（报表 17 写判定误报修复 + 执行失败错误引导体系：所有失败页三段式引导与【编辑】入口；2026-11-18 增补 API CORS 拦截审计日志 type=cors；更早的 last_sync 流水已压缩）
+last_sync=2026-12-09（报表备注 Markdown 渲染 BUG 两轮修复：`<id>` 未闭合 raw HTML 毒化 sanitize 跳过栈 → 占位符转义 + sanitize 错误恢复；列表项/正文缺空行被 lazy continuation 粘连 → `_normalize_lists` 补边界；全文原样回归；嵌套筛选「为空→需值」控件灰化：nfSetOp 恒 nfRender，真 V8 RED/GREEN + 回退反证；更早的 last_sync 流水已压缩）
 ```
 
 > 变更史归档在 `docs/compose/reports/` 与各 spec；本文件只保留当前状态。
