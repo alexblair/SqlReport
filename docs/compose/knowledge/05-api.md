@@ -109,6 +109,17 @@ GET xxx.json
 - 报表详情「接口」页签（R2-D 组2b）：`build_api_urls_section_html` **委托** `build_api_endpoints_list_html(return_to=…, desc_full=True, wrap_section=False)`，与列表页同一实现，toggle 回跳默认 `/report?id=N`
 - 存储 URL 一律 `/api/` 前缀（`_normalize_api_url_path`）
 
+## 探针页（`/api/checkall`，免登录独立页）
+
+- 路由：GET `/api/checkall`（**必须排在 `^/api/` 通配之前**），`needs_auth=False`、`needs_db=True`，`_handle_api_probe` → `api_probe.build_page(conn)`。
+- **完全独立页面**：不调用 `render_page_header/footer`，无侧栏/导航/账户/公共 CSS-JS/Cookie；自带内联 CSS/JS 与全部设计令牌，可脱离后台会话部署到外网——未登录的可用性检查不会因后台组件取不到数据而受影响。
+- `collect_endpoints(conn)` 只取 `enabled=1`；`auth` 判定 = 有启用 Key 记录或旧 `api_key` 列非空（对齐 `_endpoint_valid_keys`：`表有记录全禁用 → 拒绝`，故禁用 Key 不算公开）。`url_path` 存储层已是 `/api/...`，这里只补历史数据的前导斜杠——**禁再调 `ensure_api_prefix`**（它以「无 /api/ 后缀」为入参，会得到 `/api/api/...`）。
+- 接口清单注入 `<script type="application/json" id="probe-endpoints">`（`</` 转义防提前闭合）；JS 内接口名/路径先 `esc()` 再进 `innerHTML`。
+- 浏览器端**串行** GET：`credentials:'omit'`、`cache:'no-store'`、`_probe=时间戳` 防缓存，8s `AbortController` 超时；无服务端代理，跨域失败按「异常」呈现。
+- 判定：200 + 有效数据 = **正常（绿）**，仅公开接口出现「查看数据」按钮（展示本次响应原文，>512KB 截断）；401/403 = **正常·仅连通（蓝）**（仅鉴权接口）；连不上/超时/跨域/404/5xx/空响应/HTML 登录页/`ok:false` = **异常（红）**，详情写明原因。
+- 响应式：≤1024px 表格→卡片，同一 DOM、同一按钮与展开语义（硬性 #25）。
+- 依据：spec `docs/compose/spec/2026-12-10-api-probe-design.md`，确认稿 `docs/compose/spec/2026-12-10-api-probe-confirm.html`。
+
 ## 易踩坑
 
 1. 无 Key 记录+旧列空 = 公开 ≠ 表有记录全禁用

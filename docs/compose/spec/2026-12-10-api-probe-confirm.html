@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API 接口探针 · 确认稿</title>
+<style>
+:root{
+  --bg-app:#f4f6f9; --bg-surface:#ffffff; --bg-subtle:#f7f8fa; --bg-sunken:#f1f3f7;
+  --line:#dde0e4; --line-soft:#e8eaee; --line-strong:#c1c4cb;
+  --ink-1:#11151d; --ink-2:#555b68; --ink-3:#6c717c; --ink-4:#9a9ea7;
+  --accent:#5d61e0; --accent-hover:#4e4ecc; --accent-soft:#f4f6ff; --accent-line:#d1d9ff;
+  --ok:#048b56; --ok-ink:#00643a; --ok-soft:#e6f9ed; --ok-line:#b8e8cd;
+  --info:#0d7dd4; --info-ink:#005fad; --info-soft:#eaf6ff; --info-line:#bfe1f8;
+  --danger:#d02b31; --danger-ink:#a9131f; --danger-soft:#ffefed; --danger-line:#f8cdc9;
+  --warn:#d78c00; --warn-ink:#9a5700; --warn-soft:#fff4e0; --warn-line:#f5ddb0;
+  --code-bg:#0f131b; --code-bg-2:#191d26; --code-border:#292e37;
+  --code-ink:#e2e6ef; --code-dim:#9fa5b0;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg-app);color:var(--ink-1);
+  font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:22px;margin:0 0 6px}
+.sub{color:var(--ink-2);font-size:13px;margin-bottom:20px}
+.card{background:var(--bg-surface);border:1px solid var(--line);border-radius:10px;
+  padding:16px 18px;margin-bottom:16px}
+.card-title{font-weight:600;font-size:15px;margin:0 0 12px}
+fieldset{border:0;margin:0;padding:0}
+legend{font-weight:600;font-size:14px;margin-bottom:10px}
+.opt{display:inline-flex;align-items:center;gap:6px;margin:0 18px 8px 0;white-space:nowrap}
+.opt input{accent-color:var(--accent);width:16px;height:16px}
+input[type=text]{border:1px solid var(--line-strong);border-radius:6px;
+  padding:9px 10px;font:inherit;color:var(--ink-1);background:var(--bg-surface);width:340px}
+input[type=text]:disabled{background:var(--bg-sunken);color:var(--ink-4)}
+button{border:0;border-radius:6px;padding:9px 16px;font:inherit;cursor:pointer;
+  background:var(--accent);color:#fff;font-weight:600;min-height:40px}
+button:hover{filter:brightness(.94)}
+button:disabled{background:var(--ink-4);cursor:not-allowed}
+.preview{margin-top:10px;background:var(--bg-subtle);border:1px solid var(--line-soft);
+  border-radius:6px;padding:9px 12px;color:var(--ink-2);font-size:13px;word-break:break-all}
+.preview code{color:var(--ink-1);font-family:ui-monospace,Consolas,monospace}
+.err{color:var(--danger-ink);font-size:13px;margin-top:8px;min-height:18px}
+.runrow{display:flex;align-items:center;gap:12px;margin-top:12px;flex-wrap:wrap}
+.progress{color:var(--ink-2);font-size:13px}
+.stats{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.stat{background:var(--bg-surface);border:1px solid var(--line);border-radius:8px;
+  padding:10px 16px;min-width:112px;flex:1 1 112px}
+.stat b{display:block;font-size:22px;line-height:1.2}
+.stat span{color:var(--ink-2);font-size:12px}
+.stat.ok b{color:var(--ok-ink)} .stat.bad b{color:var(--danger-ink)}
+
+/* 单一 DOM：宽屏为表格态，窄屏（手机/pad 竖屏）为卡片态 —— 语义与操作不变 */
+.list{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg-surface)}
+.lhead,.item{display:grid;grid-template-columns:34px 150px minmax(180px,1fr) 62px 118px minmax(160px,1fr) 92px;
+  gap:0;align-items:start}
+.lhead{background:var(--bg-subtle);color:var(--ink-2);font-weight:600;font-size:13px}
+.lhead>div{padding:10px 12px;border-bottom:1px solid var(--line)}
+.item{border-bottom:1px solid var(--line-soft);font-size:13px}
+.item:last-child{border-bottom:0}
+.item>div{padding:10px 12px;min-width:0}
+.path{font-family:ui-monospace,Consolas,monospace;color:var(--ink-2);word-break:break-all}
+.detail{color:var(--ink-2);font-size:12px;word-break:break-word}
+.badge{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;
+  font-weight:600;white-space:nowrap;border:1px solid transparent}
+.b-wait{background:var(--bg-sunken);color:var(--ink-3);border-color:var(--line)}
+.b-run{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line)}
+.b-ok{background:var(--ok-soft);color:var(--ok-ink);border-color:var(--ok-line)}
+.b-auth{background:var(--info-soft);color:var(--info-ink);border-color:var(--info-line)}
+.b-bad{background:var(--danger-soft);color:var(--danger-ink);border-color:var(--danger-line)}
+.btn-view{background:var(--bg-surface);color:var(--accent);border:1px solid var(--accent-line);
+  font-size:12px;padding:5px 10px;min-height:32px}
+.btn-view:hover{background:var(--accent-soft)}
+.data-panel{grid-column:1/-1;background:var(--bg-subtle);border-top:1px solid var(--line-soft);padding:12px}
+.data-panel[hidden]{display:none}
+.data-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}
+.data-head b{font-size:12px}
+.data-head button{background:transparent;color:var(--ink-2);border:1px solid var(--line);
+  font-size:12px;padding:3px 10px;min-height:30px}
+pre{margin:0;background:var(--code-bg);color:var(--code-ink);border:1px solid var(--code-border);
+  border-radius:6px;padding:12px;max-height:260px;overflow:auto;
+  font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+.legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}
+.legend div{border:1px solid var(--line-soft);border-radius:6px;padding:8px 10px;font-size:12px}
+.note{color:var(--ink-3);font-size:12px;margin-top:12px}
+.muted{color:var(--ink-4)}
+@media (max-width:1024px){
+  .lhead{display:none}
+  .wrap{padding:16px 12px 48px}
+  .item{grid-template-columns:1fr 1fr;gap:4px 10px;padding:12px;border-bottom:8px solid var(--bg-app)}
+  .item>div{padding:3px 0}
+  .cell::before{content:attr(data-label);display:inline-block;min-width:62px;
+    color:var(--ink-3);font-size:12px;vertical-align:top}
+  .c-no{grid-column:1/-1}
+  .c-no::before{content:'接口';}
+  .c-name,.c-path{grid-column:1/-1}
+  .c-path::before{content:'地址';}
+  .c-st{grid-column:1}
+  .c-auth{grid-column:2}
+  .c-detail{grid-column:1/-1}
+  .c-act{grid-column:1/-1;margin-top:6px}
+  .btn-view{width:100%;min-height:42px}
+  input[type=text]{width:100%}
+  .opt{margin-right:12px}
+  .stats .stat{min-width:0}
+  pre{max-height:220px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>API 接口探针 <span class="muted" style="font-size:13px;font-weight:normal">（确认稿 · 含查看数据 + 响应式）</span></h1>
+  <div class="sub">免登录 · 依次检测每个<strong>启用</strong>的接口 · 只读探测，不写入任何数据 · 接口列表由服务端从数据库读取（本稿用示例数据）</div>
+
+  <div class="card">
+    <div class="card-title">请求前缀</div>
+    <fieldset>
+      <legend class="muted" style="font-weight:normal">完整地址 = 前缀 + 接口地址（如 <code>/api/fish/bidding/bidding_list_v2.json</code>）</legend>
+      <label class="opt"><input type="radio" name="pm" value="system" checked>使用系统地址</label>
+      <label class="opt"><input type="radio" name="pm" value="synology">使用 https://alexblair.synology.me:999/</label>
+      <label class="opt"><input type="radio" name="pm" value="custom">自定义</label>
+      <input type="text" id="custom" placeholder="请输入前缀，如 https://example.com:999/" disabled>
+    </fieldset>
+    <div class="preview">示例完整地址：<code id="preview">—</code></div>
+    <div class="err" id="err"></div>
+    <div class="runrow"><button id="run">开始检测</button><span class="progress" id="progress"></span></div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><b id="s-total">6</b><span>接口总数</span></div>
+    <div class="stat ok"><b id="s-ok">0</b><span>正常（含仅连通）</span></div>
+    <div class="stat bad"><b id="s-bad">0</b><span>异常</span></div>
+  </div>
+
+  <div class="list">
+    <div class="lhead"><div>#</div><div>接口名称</div><div>接口地址</div><div>鉴权</div><div>状态</div><div>详情</div><div>操作</div></div>
+    <div id="body"></div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <div class="card-title">状态与颜色约定</div>
+    <div class="legend">
+      <div><span class="badge b-ok">正常</span> 绿色：HTTP 200 且拿到有效数据（注明数据行数）；<strong>公开接口</strong>额外出现「查看数据」按钮</div>
+      <div><span class="badge b-auth">正常·仅连通</span> 蓝色：401/403，接口存活，浏览器无鉴权凭据，仅测连通（不显示查看数据）</div>
+      <div><span class="badge b-bad">异常</span> 红色：连不上/超时/跨域被拦/404/5xx/空响应或登录页等，详情写明原因</div>
+      <div><span class="badge b-wait">待检测</span> 灰色；<span class="badge b-run">检测中</span> 紫色；串行逐行更新</div>
+    </div>
+    <div class="note">
+      手机 / pad：≤1024px 由表格切为卡片（同一 DOM、同样的按钮与状态，只是排列方式变化）；「查看数据」点击展开/收起数据区，PC 与移动端行为完全一致。数据取本次检测实际收到的响应，不二次请求；超过 512KB 截断并提示。
+    </div>
+  </div>
+</div>
+
+<script>
+// 示例数据（生产由服务端注入当前 enabled=1 的接口）
+var EP = [
+  {name:'竞标列表', path:'/api/fish/bidding/bidding_list_v2.json', auth:false, demo:'ok',
+   resp:JSON.stringify({data:[{id:1,species:'金枪鱼',price:128},{id:2,species:'三文鱼',price:96}],total:2,page:1,page_size:20,total_pages:1},null,2)},
+  {name:'鱼种字典', path:'/api/fish/species/list.json', auth:false, demo:'ok',
+   resp:JSON.stringify({data:[{code:'TUNA',name:'金枪鱼'},{code:'SALMON',name:'三文鱼'}],total:2,page:1,page_size:20,total_pages:1},null,2)},
+  {name:'订单查询', path:'/api/fish/order/list', auth:true, demo:'auth', resp:''},
+  {name:'已下线旧接口', path:'/api/fish/bidding/old_list.json', auth:false, demo:'404', resp:''},
+  {name:'外部跨域接口', path:'/api/fish/report/summary.json', auth:false, demo:'cors', resp:''},
+  {name:'代理不可用接口', path:'/api/fish/stock/detail.json', auth:false, demo:'500', resp:''}
+];
+var DEMO = {
+  ok:     ['b-ok','正常','HTTP 200 · 有效 JSON · 数据 2 行'],
+  auth:   ['b-auth','正常·仅连通','HTTP 401 · 接口存活，需 API Key；浏览器无凭据，仅测连通'],
+  '404':  ['b-bad','异常','HTTP 404 · 接口不存在或未启用'],
+  cors:   ['b-bad','异常','无法连接 · 网络不通或跨域策略拦截（TypeError: Failed to fetch）'],
+  '500':  ['b-bad','异常','HTTP 500 · 服务端错误']
+};
+var $ = function(id){return document.getElementById(id);};
+var SAMPLE='/api/fish/bidding/bidding_list_v2.json';
+function currentPrefix(){
+  var m=document.querySelector('input[name="pm"]:checked').value;
+  if(m==='system') return location.origin;
+  if(m==='synology') return 'https://alexblair.synology.me:999/';
+  return $('custom').value.trim();
+}
+function buildUrl(prefix,path){return prefix.replace(/\/+$/,'')+(path.charAt(0)==='/'?path:'/'+path);}
+function refreshPreview(){
+  var p=currentPrefix();
+  $('preview').textContent=p?buildUrl(p,SAMPLE):'（请填写自定义前缀）';
+  $('err').textContent='';
+}
+document.querySelectorAll('input[name="pm"]').forEach(function(r){
+  r.addEventListener('change',function(){
+    $('custom').disabled=(document.querySelector('input[name="pm"]:checked').value!=='custom');
+    refreshPreview();
+  });
+});
+$('custom').addEventListener('input',refreshPreview);
+function cell(cls,label,html){return '<div class="cell '+cls+'" data-label="'+label+'">'+html+'</div>';}
+function render(){
+  $('body').innerHTML=EP.map(function(ep,i){
+    return '<div class="item" id="item'+i+'">'
+      +cell('c-no','序号',String(i+1))
+      +cell('c-name','接口',ep.name)
+      +cell('c-path','地址','<span class="path">'+ep.path+'</span>')
+      +cell('c-auth','鉴权',ep.auth?'需鉴权':'公开')
+      +cell('c-st','状态','<span class="badge b-wait" id="st'+i+'">待检测</span>')
+      +cell('c-detail','详情','<span class="detail" id="dt'+i+'">—</span>')
+      +cell('c-act','操作','<span id="ac'+i+'"></span>')
+      +'<div class="data-panel" id="dp'+i+'" hidden>'
+        +'<div class="data-head"><b>接口响应数据（本次检测获取）</b>'
+        +'<button type="button" id="cl'+i+'">收起</button></div>'
+        +'<pre id="pr'+i+'"></pre></div>'
+      +'</div>';
+  }).join('');
+  EP.forEach(function(ep,i){
+    $('cl'+i).addEventListener('click',function(){
+      $('dp'+i).hidden=true;$('vw'+i).setAttribute('aria-expanded','false');$('vw'+i).textContent='查看数据';
+    });
+  });
+}
+function showViewButton(i,ep){
+  if(ep.auth) return; // 鉴权接口只测连通，无数据可看
+  $('ac'+i).innerHTML='<button type="button" class="btn-view" id="vw'+i+'" aria-expanded="false">查看数据</button>';
+  $('vw'+i).addEventListener('click',function(){
+    var panel=$('dp'+i);var open=!panel.hidden;
+    panel.hidden=open;
+    this.setAttribute('aria-expanded',String(!open));
+    this.textContent=open?'查看数据':'收起数据';
+    if(!open)$('pr'+i).textContent=ep.resp||'（本次响应为空）';
+  });
+}
+$('run').addEventListener('click',function(){
+  var p=currentPrefix();
+  if(!p){$('err').textContent='请填写自定义前缀';return;}
+  try{var u=new URL(p);if(!/^https?:$/.test(u.protocol))throw 0;}
+  catch(e){$('err').textContent='前缀无效：需为 http:// 或 https:// 开头的完整地址';return;}
+  $('err').textContent='';$('run').disabled=true;
+  var ok=0,bad=0;$('s-ok').textContent='0';$('s-bad').textContent='0';
+  (async function(){
+    for(var i=0;i<EP.length;i++){
+      $('st'+i).className='badge b-run';$('st'+i).textContent='检测中…';
+      $('progress').textContent='检测中 '+(i+1)+'/'+EP.length;
+      await new Promise(function(r){setTimeout(r,400);});
+      var d=DEMO[EP[i].demo];
+      $('st'+i).className='badge '+d[0];$('st'+i).textContent=d[1];
+      $('dt'+i).textContent=d[2];
+      if(d[0]==='b-ok'||d[0]==='b-auth'){ok++;if(d[0]==='b-ok')showViewButton(i,EP[i]);}
+      else bad++;
+      $('s-ok').textContent=ok;$('s-bad').textContent=bad;
+    }
+    $('progress').textContent='检测完成';$('run').disabled=false;
+  })();
+});
+refreshPreview();render();
+</script>
+</body>
+</html>

@@ -2,11 +2,11 @@
 
 # 🐬 SqlReport
 
-### SQL in. Reports & APIs out. — Zero dependencies, one command.
+### SQL in. Reports & APIs out. — Minimal dependencies, one command.
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-brightgreen)](LICENSE)
-[![Dependencies](https://img.shields.io/badge/dependencies-1%20(pip)-blueviolet)](requirements.txt)
+[![Dependencies](https://img.shields.io/badge/dependencies-5%20(pip)-blueviolet)](requirements.txt)
 [![Framework](https://img.shields.io/badge/framework-none-important)](https://docs.python.org/3/library/http.server.html)
 [![MySQL](https://img.shields.io/badge/MySQL-5.7%20%2F%208.0-orange)](https://www.mysql.com/)
 
@@ -35,7 +35,7 @@ python server.py
 **SqlReport does exactly one thing: it turns your SQL into web reports and HTTP APIs.**
 It is built for people who write SQL — developers, ops engineers, data engineers, and SQL-literate analysts.
 
-- 🚀 **Absurdly light to deploy**: 1 pip package, `python server.py` and it runs. No Docker, no JVM, no Node, no build step
+- 🚀 **Absurdly light to deploy**: a handful of lightweight pip packages, `python server.py` and it runs. No Docker, no JVM, no Node, no build step
 - 📡 **Report-as-API**: one SQL is both a web report and an authenticated, CORS-enabled HTTP API endpoint any system can call
 - ⚡ **High concurrency without burning resources**: 3-layer cache (process / Redis / DB) + API static file cache — append `.json` to an endpoint URL and serve a pre-computed static file, NGINX-ready
 - 🔒 **Compliance out of the box**: full audit log, PBKDF2 password hashing, sliding-expiry sessions, transactional SQL execution, MIT license — no AGPL baggage
@@ -45,7 +45,7 @@ It is built for people who write SQL — developers, ops engineers, data enginee
 | | **SqlReport** | Metabase | Apache Superset | Redash |
 |---|---|---|---|---|
 | Target user | **People who write SQL** | Non-technical business users | Data teams | SQL analysts |
-| Deployment | 1 Python file + 1 pip package | JVM app + metadata DB | Web + Postgres + Redis + Celery + headless browser | Web + Postgres + Redis + workers |
+| Deployment | single-process Python app + a few pip packages | JVM app + metadata DB | Web + Postgres + Redis + Celery + headless browser | Web + Postgres + Redis + workers |
 | Time to first report | **Minutes** (just one SQL) | Minutes | Hours (semantic layer first) | Minutes |
 | Report-as-API | ✅ Native (API Key + CORS + templates) | Needs extra dev | Needs extra dev | Needs extra dev |
 | API static cache / NGINX direct serve | ✅ Native (`.json` variant) | ❌ | ❌ | ❌ |
@@ -92,6 +92,7 @@ It is built for people who write SQL — developers, ops engineers, data enginee
 | **Cache Keepalive** | For cache-enabled reports, proactively rebuilds the Redis snapshot when its remaining TTL drops below the configured lead time, so the first request never pays the rebuild cost (requires report-level caching and an available Redis) |
 | **Report-Editor Link** | Jump from report view to editor, preview unsaved SQL in real time |
 | **Health Check** | `GET /health` returns JSON status (status + uptime), no auth required |
+| **API Probe Page** | Public no-login page `/api/checkall` lists all enabled endpoints and probes them serially in the browser (green = healthy, blue = reachable but auth-required, red = error); public healthy endpoints offer "View data"; self-contained page, adapts to phones/tablets |
 | **API Endpoint Indep. Mgmt** | Standalone page `/config/api-endpoints` with global list & linked report |
 | **Session Sliding Expiry** | 24h TTL, refreshed on each request, persisted via SQLite across restarts |
 | **Export with Sorting** | CSV/JSON exports apply current sort state (consistent with report view) |
@@ -141,7 +142,7 @@ python server.py
 
 `test_env.sh` overrides the listen address and port through the `HOST` / `PORT` environment variables (highest precedence in `app_config.get_server_config()`), so **no configuration file is touched**. When `app_config.debug.json` exists in the repository root it is merged in automatically, so the test environment uses `config.debug.db` / `audit.debug.db` and never touches the production `config.db`. The PID file and console log are written to the gitignored `run-logs/` directory.
 
-Override the defaults with `TEST_PORT=9100 TEST_HOST=127.0.0.1 ./test_env.sh start`; other subcommands: `restart` / `log` (tail the log) / `fg` (foreground, for troubleshooting).
+Override the defaults with `TEST_PORT=9100 TEST_HOST=127.0.0.1 ./test_env.sh start`. Other subcommands: `restart` / `log` (tail the log) / `fg` (foreground, for troubleshooting) / `help`. Two more optional env vars: `TEST_BASE_CONFIG=1` skips the `app_config.debug.json` overlay and uses the main `app_config.json` instead; `TEST_WAIT=<seconds>` sets the readiness timeout (default 60). Run `./test_env.sh help` for the full built-in help text.
 
 The `install.sh` script creates a virtual environment and installs all dependencies from `requirements.txt` automatically. Manual installation works too:
 
@@ -151,11 +152,12 @@ source venv/bin/activate
 
 # Install external dependencies
 pip install -r requirements.txt
-# Or manually: pip install mysql-connector-python redis markdown pygments
+# Or manually: pip install mysql-connector-python redis markdown pygments pytest
 #   - mysql-connector-python: MySQL query connector (required)
 #   - redis: Redis snapshot cache (optional, set "enable": true in app_config.json)
 #   - markdown: Markdown → HTML rendering (required, for report memo and other Markdown content)
 #   - pygments: Syntax highlighting for code blocks (required, powers the codehilite extension)
+#   - pytest: test framework (dev/test only, required to run the test suite)
 ```
 
 The server listens at `http://0.0.0.0:8080` by default (overridable via the `HOST` / `PORT` env vars or the `server` section of the config file).
@@ -173,6 +175,41 @@ Open your browser and navigate to `http://localhost:8080`, then log in with the 
 > ⚠️ **Please change the password immediately after first login!**
 
 After login, the `/config` page shows a dashboard (stat tiles + quick entries) that links to connection pools, users, reports and categories.
+
+---
+
+## 🛠️ Production Deployment (systemd)
+
+For a long-running production service, use the bundled `manage_service.sh` to install a **systemd** unit named **`web-report`**. It runs `venv/bin/python server.py` from the repository root and serves on port `8080` by default (change it via the `server` section of `app_config.json`).
+
+### Prerequisites
+
+- Root privileges (`sudo`) and a systemd-based distribution with `systemctl` available
+- `./install.sh` already run, so `venv/bin/python` exists
+- `server.py` in the same directory as `manage_service.sh` — the script resolves every path from its own location, so moving the whole directory is safe
+
+### Install / uninstall
+
+```bash
+sudo bash manage_service.sh install    # write the unit, enable on boot, start now
+sudo bash manage_service.sh uninstall  # stop, disable on boot, remove the unit file
+```
+
+`install` writes `/etc/systemd/system/web-report.service` (`WorkingDirectory` and `ExecStart` are derived from the script's directory), then runs `daemon-reload` → `enable` → `start`. The unit uses `Restart=always` (auto-restart on any exit with a 5s backoff), `LimitNOFILE=65536`, and sends stdout/stderr to journald. On success it prints `systemctl status` and the access URL; on a failed start it tells you to check `journalctl -u web-report`. `uninstall` stops the service if it is running, disables boot-start, deletes the unit file and resets failed state; if the unit is not installed it exits with a warning instead of an error.
+
+### Daily operations
+
+```bash
+sudo systemctl status  web-report      # status
+sudo systemctl start   web-report      # start
+sudo systemctl stop    web-report      # stop
+sudo systemctl restart web-report      # restart (e.g. after pulling code changes)
+sudo journalctl -u web-report -f       # follow logs
+```
+
+Verify with `curl http://127.0.0.1:8080/health` → `{"status":"ok","uptime":...}`, then open `http://<host>:8080` and log in with the default `admin` / `admin123` — **change the password immediately**.
+
+> For local development and troubleshooting use `./test_env.sh` (port 8099, isolated `*.debug.db`) instead, as described above. Do not run the systemd service and the test environment against the same port or database.
 
 ---
 
@@ -587,6 +624,10 @@ Report list page highlights:
 - Applies custom column settings (export only selected columns, in the chosen order)
 - Applies the output limit guard: when full output is disabled and results exceed `max_rows`, the export is truncated with header `X-Export-Truncated: true` plus an in-file marker (a trailing `# ...` note line for CSV; a top-level `_meta: {"truncated": true, "max_rows": N}` object for JSON)
 
+### API probe page `/api/checkall`
+
+A standalone, **no-login** page for ops/third-party checks. It auto-lists every enabled API endpoint and probes them one by one from the browser (8s timeout per request): green = healthy, blue = reachable but requires an API Key (401/403, no credentials in the browser), red = failed (network/CORS/404/5xx/empty response). For public endpoints that are healthy, a "View data" button expands the actual response received (no second request, truncated above 512 KB). Use the prefix field to probe a different host (current origin / a preset external origin / a custom http(s) URL). The page is self-contained (no sidebar, no shared assets, no session cookie) and adapts to phones/tablets.
+
 ---
 
 ## 🏗️ Project Structure
@@ -615,6 +656,7 @@ SqlReport/
 ├── audit_db.py            # Audit log database (with auto rotation)
 ├── audit_page.py          # Audit log page (browse/cleanup/CSV export)
 ├── api_handler.py         # API endpoint handler (endpoint queries + static cache + named result structure)
+├── api_probe.py           # Public no-login API probe page (/api/checkall)
 ├── preset_cases.py        # DEBUG demo-data import
 ├── json_template.py       # Custom API JSON output templates
 ├── markdown_render.py     # Markdown → HTML (report memo / API description)
@@ -626,7 +668,7 @@ SqlReport/
 ├── install.sh             # Automated dependency installer (venv + pip install)
 ├── test_env.sh            # Local test environment control script (default 0.0.0.0:8099)
 ├── requirements.txt       # pip dependency list
-├── manage_service.sh      # Systemd service management script
+├── manage_service.sh      # systemd service install/uninstall (`web-report`)
 ├── git-tool.sh            # Interactive git helper (history rewrite / author / proxy)
 └── MEMORY.md              # Cross-session project memory (tracked)
 ```
@@ -651,9 +693,12 @@ python -m unittest discover -s tests/ -t . -v
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `CONFIG_FILE` | `app_config.json` | App config file path |
+| `DEBUG_CONFIG_FILE` | `app_config.debug.json` | DEBUG override file, deep-merged over the main config; if `CONFIG_FILE` is set explicitly and this variable is not, the DEBUG overlay is skipped |
 | `CONFIG_DB` | `config.db` | SQLite database file path (`path` in the config file takes precedence) |
 | `HOST` | `0.0.0.0` | HTTP listen address |
 | `PORT` | `8080` | HTTP listen port |
+
+`test_env.sh` additionally uses `TEST_PORT` / `TEST_HOST` / `TEST_BASE_CONFIG` / `TEST_WAIT` — see the "Local test environment" section.
 
 ---
 

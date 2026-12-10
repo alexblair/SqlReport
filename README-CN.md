@@ -2,11 +2,11 @@
 
 # 🐬 SqlReport
 
-### SQL 进去，报表和 API 出来 —— 零依赖、一条命令启动的 MySQL 报表引擎
+### SQL 进去，报表和 API 出来 —— 极简依赖、一条命令启动的 MySQL 报表引擎
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-brightgreen)](LICENSE)
-[![Dependencies](https://img.shields.io/badge/dependencies-1%20(pip)-blueviolet)](requirements.txt)
+[![Dependencies](https://img.shields.io/badge/dependencies-5%20(pip)-blueviolet)](requirements.txt)
 [![Framework](https://img.shields.io/badge/framework-none-important)](https://docs.python.org/3/library/http.server.html)
 [![MySQL](https://img.shields.io/badge/MySQL-5.7%20%2F%208.0-orange)](https://www.mysql.com/)
 
@@ -35,7 +35,7 @@ python server.py
 **SqlReport 只做一件事：把你的 SQL 变成网页报表和 HTTP API。**
 它是给"写 SQL 的人"用的工具 —— 开发者、运维、数据工程师、会 SQL 的运营。
 
-- 🚀 **部署轻到极致**：只依赖 1 个 pip 包，`python server.py` 就启动，没有 Docker、没有 JVM、没有 Node、没有构建步骤
+- 🚀 **部署轻到极致**：只依赖少量轻量 pip 包，`python server.py` 就启动，没有 Docker、没有 JVM、没有 Node、没有构建步骤
 - 📡 **报表即 API**：一条 SQL 既是网页报表，也是一个带鉴权、可跨域的 HTTP API 端点，第三方系统直接调
 - ⚡ **高并发不费资源**：三层缓存（进程 / Redis / 数据库）+ API 静态文件缓存，`.json` 后缀直接出静态文件，可交给 NGINX 直出
 - 🔒 **合规开箱即用**：完整审计日志、PBKDF2 密码哈希、滑动过期 Session、事务性 SQL 执行，MIT 许可无 AGPL 顾虑
@@ -45,7 +45,7 @@ python server.py
 | | **SqlReport** | Metabase | Apache Superset | Redash |
 |---|---|---|---|---|
 | 目标用户 | **写 SQL 的人** | 非技术业务用户 | 数据团队 | SQL 分析师 |
-| 部署 | 1 个 Python 文件 + 1 个 pip 包 | JVM 应用 + 元数据库 | Web + Postgres + Redis + Celery + headless browser | Web + Postgres + Redis + workers |
+| 部署 | 单进程 Python 应用 + 少量 pip 包 | JVM 应用 + 元数据库 | Web + Postgres + Redis + Celery + headless browser | Web + Postgres + Redis + workers |
 | 起表时间 | **分钟级**（一条 SQL 即可） | 分钟级 | 小时级（先建语义层） | 分钟级 |
 | 报表即 API | ✅ 原生（API Key + CORS + 模板） | 需额外开发 | 需额外开发 | 需额外开发 |
 | API 静态缓存 / NGINX 直出 | ✅ 原生（`.json` 变体） | ❌ | ❌ | ❌ |
@@ -92,6 +92,7 @@ python server.py
 | **缓存保活** | 对开启缓存的报表，快照剩余有效期低于提前量秒数时后台主动重建 Redis 快照，首个请求不再承担重建耗时（需报表开启缓存且 Redis 可用） |
 | **编辑-查看双向关联** | 报表页一键跳转编辑页，编辑页可直接查看报表或实时预览未保存的 SQL |
 | **健康检查端点** | `GET /health` 返回 JSON 状态（status + uptime），无需认证 |
+| **API 接口探针页** | 免登录公开页 `/api/checkall` 自动列出全部启用接口并在浏览器端串行探测（绿=正常、蓝=可连通但需鉴权、红=异常）；公开且正常的接口可「查看数据」；自包含页面，适配手机/平板 |
 | **API 接口独立管理** | 独立管理页 `/config/api-endpoints`，展示全局 API 接口列表及关联报表 |
 | **Session 滑动过期** | 24 小时 TTL，每次请求自动刷新，重启后通过 SQLite 持久化恢复 |
 | **导出支持排序** | CSV/JSON 导出时应用当前排序状态（与报表页面行为一致） |
@@ -141,7 +142,7 @@ python server.py
 
 `test_env.sh` 通过 `HOST`/`PORT` 环境变量覆盖监听地址与端口（`app_config.get_server_config()` 中优先级最高），**无需改任何配置文件**；仓库根存在 `app_config.debug.json` 时自动叠加 DEBUG 配置，即测试环境走 `config.debug.db` / `audit.debug.db`，与生产 `config.db` 互不干扰。PID 文件与控制台日志落在已 gitignore 的 `run-logs/`。
 
-默认地址端口可用 `TEST_PORT=9100 TEST_HOST=127.0.0.1 ./test_env.sh start` 覆盖；其余子命令：`restart` / `log`（跟踪日志）/ `fg`（前台排障）。
+默认地址端口可用 `TEST_PORT=9100 TEST_HOST=127.0.0.1 ./test_env.sh start` 覆盖；其余子命令：`restart` / `log`（跟踪日志）/ `fg`（前台排障）/ `help`。另有两个可选环境变量：`TEST_BASE_CONFIG=1` 不叠加 `app_config.debug.json`、改用主配置 `app_config.json`；`TEST_WAIT=<秒数>` 设置等待就绪的超时（默认 60）。完整内置帮助见 `./test_env.sh help`。
 
 一键安装脚本 `install.sh` 会自动创建虚拟环境并安装 `requirements.txt` 中的所有依赖。你也可以手动安装：
 
@@ -151,11 +152,12 @@ source venv/bin/activate
 
 # 安装外部依赖
 pip install -r requirements.txt
-# 或手动逐个安装: pip install mysql-connector-python redis markdown pygments
+# 或手动逐个安装: pip install mysql-connector-python redis markdown pygments pytest
 #   - mysql-connector-python: MySQL 查询连接器（必需）
 #   - redis: Redis 快照缓存（可选，启用后需在 app_config.json 设置 "enable": true）
 #   - markdown: Markdown → HTML 渲染（必需，用于报表备注等 Markdown 内容）
 #   - pygments: 代码块语法高亮（必需，驱动 codehilite 扩展）
+#   - pytest: 测试框架（仅开发/测试需要，运行测试套件时必需）
 ```
 
 服务默认监听 `http://0.0.0.0:8080`（可通过 `HOST` / `PORT` 环境变量或配置文件的 `server` 节覆盖）。
@@ -173,6 +175,41 @@ API 静态文件缓存的存储目录 `static_cache/` 在首次写入缓存时�
 > ⚠️ **首次登录后请立即修改密码！**
 
 登录后进入 `/config` 总览仪表盘（统计磁贴 + 快捷入口），由此配置连接池、用户、报表与分类。
+
+---
+
+## 🛠️ 生产部署（systemd）
+
+需要长期运行的生产服务时，用仓库自带的 `manage_service.sh` 安装名为 **`web-report`** 的 **systemd** 服务单元。它以仓库根为工作目录运行 `venv/bin/python server.py`，默认监听 `8080` 端口（可通过 `app_config.json` 的 `server` 段修改）。
+
+### 前置条件
+
+- 需要 root 权限（`sudo`），且系统为带 `systemctl` 的 systemd 发行版
+- 已执行过 `./install.sh`，即 `venv/bin/python` 存在
+- `server.py` 与 `manage_service.sh` 位于同一目录 —— 脚本按自身位置解析所有路径，因此整个目录搬移后依然可用
+
+### 安装 / 卸载
+
+```bash
+sudo bash manage_service.sh install    # 写入单元文件、设置开机自启、立即启动
+sudo bash manage_service.sh uninstall  # 停止、取消开机自启、删除单元文件
+```
+
+`install` 会写入 `/etc/systemd/system/web-report.service`（`WorkingDirectory` 与 `ExecStart` 均由脚本所在目录动态推导），然后依次执行 `daemon-reload` → `enable` → `start`。单元配置 `Restart=always`（任何退出都自动重启，5 秒退避）、`LimitNOFILE=65536`，标准输出/错误进入 journald。安装成功会打印 `systemctl status` 与访问地址；启动失败则提示用 `journalctl -u web-report` 查日志。`uninstall` 在服务运行时先停止、取消开机自启、删除单元文件并清理失败状态；若服务未安装则只会给出警告并安全退出。
+
+### 日常运维
+
+```bash
+sudo systemctl status  web-report      # 查看状态
+sudo systemctl start   web-report      # 启动
+sudo systemctl stop    web-report      # 停止
+sudo systemctl restart web-report      # 重启（如拉取代码变更后）
+sudo journalctl -u web-report -f       # 跟踪日志
+```
+
+用 `curl http://127.0.0.1:8080/health` 验证，返回 `{"status":"ok","uptime":...}`；再打开 `http://<主机IP>:8080`，用默认账户 `admin` / `admin123` 登录，**登录后立即修改密码**。
+
+> 本地开发与排障请改用上文的 `./test_env.sh`（8099 端口、隔离的 `*.debug.db`）；不要让 systemd 服务与测试环境使用同一端口或数据库。
 
 ---
 
@@ -587,6 +624,10 @@ curl -i -H "Authorization: Bearer sk-XXXX" "https://a.com/fishapi/customers.json
 - 支持应用自定义字段设置（仅导出选定列并按指定顺序）
 - 应用全量输出护栏：关闭全量输出且结果超过 max_rows 时导出被截断，带响应头 `X-Export-Truncated: true`，并在文件内留标记（CSV 末尾追加 `# ...` 说明行；JSON 顶层追加 `_meta: {"truncated": true, "max_rows": N}` 对象）
 
+### API 接口探针页 `/api/checkall`
+
+独立的**免登录**页面，供运维/对接方自查。自动列出所有启用的 API 接口，在浏览器端逐个探测（每个请求 8 秒超时）：绿 = 正常、蓝 = 可连通但需要 API Key（401/403，浏览器无凭据）、红 = 异常（网络/跨域失败、404/5xx、空响应）。对公开且状态正常的接口，「查看数据」按钮可展开本次实际收到的响应（不二次请求，超过 512KB 截断）。地址前缀栏可选当前站点 / 预设外部站点 / 自定义 http(s) 地址。页面自包含（无侧栏、无公共资产、无会话 Cookie），适配手机/平板。
+
 ---
 
 ## 🏗️ 项目结构
@@ -615,6 +656,7 @@ SqlReport/
 ├── audit_db.py            # 审计日志数据库（含自动轮转）
 ├── audit_page.py          # 审计日志页面处理（浏览/清理/CSV 导出）
 ├── api_handler.py         # API 接口处理器（API 端点查询 + 静态缓存 + 具名结果结构）
+├── api_probe.py           # 免登录 API 接口探针页（/api/checkall）
 ├── preset_cases.py        # DEBUG 演示数据导入
 ├── json_template.py       # 自定义 API JSON 输出模板
 ├── markdown_render.py     # Markdown → HTML（报表备注 / 接口说明）
@@ -626,7 +668,7 @@ SqlReport/
 ├── install.sh             # 自动化依赖安装脚本（venv + pip install）
 ├── test_env.sh            # 本地测试环境启停脚本（默认 0.0.0.0:8099）
 ├── requirements.txt       # pip 依赖清单
-├── manage_service.sh      # Systemd 服务管理脚本
+├── manage_service.sh      # systemd 服务安装/卸载（`web-report`）
 ├── git-tool.sh            # 交互式 Git 辅助（清理历史/更改作者/代理支持）
 └── MEMORY.md              # 跨会话项目记忆（入库）
 ```
@@ -651,9 +693,12 @@ python -m unittest discover -s tests/ -t . -v
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
 | `CONFIG_FILE` | `app_config.json` | 应用配置文件路径 |
+| `DEBUG_CONFIG_FILE` | `app_config.debug.json` | DEBUG 覆盖文件，深合并到主配置之上；显式设置 `CONFIG_FILE` 但未设置本变量时跳过 DEBUG 叠加 |
 | `CONFIG_DB` | `config.db` | SQLite 数据库文件路径（配置文件中的 `path` 优先级更高） |
 | `HOST` | `0.0.0.0` | HTTP 服务监听地址 |
 | `PORT` | `8080` | HTTP 服务监听端口 |
+
+`test_env.sh` 另使用 `TEST_PORT` / `TEST_HOST` / `TEST_BASE_CONFIG` / `TEST_WAIT` —— 见上文「本地测试环境」章节。
 
 ---
 

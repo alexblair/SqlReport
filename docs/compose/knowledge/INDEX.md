@@ -19,6 +19,7 @@
 | `filter_help.py` | 筛选语法帮助文案单一来源 |
 | `export.py` | CSV/JSON/ZIP 导出 + 剪贴板出口（`target` 取 table / text，TSV 或原文） |
 | `api_handler.py` | `/api/*`、Key、CORS、静态 `.json`、预设/模板 |
+| `api_probe.py` | `/api/checkall` 免登录独立探针页：注入启用接口清单 + 浏览器端串行探测/数据展开 |
 | `query_executor.py` | MySQL 事务多语句、有界连接池、`sql_contains_write` / `sql_has_persistent_write` |
 | `render.py` | **全站 UI 单一来源**（`build_*`/图标辅助/页壳）；CSS/JS 大常量已外移到 `ui_assets.py`（B9-1），`render._X` 名字仍可用 |
 | `ui_assets.py` | 七个 UI 静态字串常量（BASE_CSS/COMMON_CSS/MD_CSS/3 个 JS/EXCL_EDITOR_JS）；纯字面量容器，**不得加逻辑** |
@@ -40,6 +41,7 @@
 | GET | `^/favicon\.ico$` | 否 | 否 | `_handle_favicon` |
 | GET/POST | `^/login$` | 否 | 否 | 登录页/提交 |
 | GET | `^/health$` | 否 | 否 | `_handle_health` |
+| GET | `^/api/checkall$` | **否** | 是 | `_handle_api_probe` → `api_probe.build_page`（须先于 `^/api/`） |
 | GET | `^/?$` | 是 | 否 | 首页 → `/report` |
 | GET | `^/logout$` | 是 | 否 | `_handle_logout` |
 | GET/POST | `^/config/api-endpoints$` | 是 | 是 | 独立 API 管理页 |
@@ -79,6 +81,7 @@
 | `/config/site-branding` | 站点标识 POST |
 | `/audit` | 审计日志：导出/清理 + 统一筛选条与表格（裸排无 card） |
 | `/health` | JSON 健康检查 |
+| `/api/checkall` | **免登录独立 API 探针**（零侧栏/零公共资产，可外网部署）：前缀三选一 + 串行检测启用接口 + 状态色标 + 公开正常接口「查看数据」；≤1024px 切卡片布局 |
 | `/api/...` | 数据 API；`...json` 静态变体 |
 | `/favicon.ico` | branding 三模式 |
 

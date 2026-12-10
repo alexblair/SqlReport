@@ -88,7 +88,7 @@ kb=<repo>/docs/compose/knowledge/   # 仓库根相对；主目录可变，勿写
 index=codegraph ok（计数与版本以 docs/compose/knowledge/README.md 为准）
 sources=code+AGENTS+README+explore agents
 gaps=none blocking
-last_sync=2026-12-09（报表备注 Markdown 渲染 BUG 两轮修复：`<id>` 未闭合 raw HTML 毒化 sanitize 跳过栈 → 占位符转义 + sanitize 错误恢复；列表项/正文缺空行被 lazy continuation 粘连 → `_normalize_lists` 补边界；全文原样回归；嵌套筛选「为空→需值」控件灰化：nfSetOp 恒 nfRender，真 V8 RED/GREEN + 回退反证；更早的 last_sync 流水已压缩）
+last_sync=2026-12-10（免登录 API 独立探针页 `/api/checkall`：服务端注入启用接口清单 + 浏览器端串行探测/状态色标 + 公开正常接口「查看数据」+ ≤1024px 卡片布局，确认稿同日确认；踩坑 `ensure_api_prefix` 入参是不含 `/api/` 的后缀，禁用于已带前缀的存储路径；更早流水见 `docs/compose/reports/`）
 ```
 
 > 变更史归档在 `docs/compose/reports/` 与各 spec；本文件只保留当前状态。

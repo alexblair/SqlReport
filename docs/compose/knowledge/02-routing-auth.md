@@ -35,6 +35,7 @@
 | GET | `^/favicon\.ico$` | 否 | 否 | `_handle_favicon` |
 | GET/POST | `^/login$` | 否 | 否 | 登录 |
 | GET | `^/health$` | 否 | 否 | `_handle_health` |
+| GET | `^/api/checkall$` | **否** | 是 | `_handle_api_probe` → `api_probe.build_page`（须先于 `^/api/`） |
 | GET | `^/?$` | 是 | 否 | → `/report` |
 | GET | `^/logout$` | 是 | 否 | `_handle_logout` |
 | GET/POST | `^/config/api-endpoints$` | 是 | 是 | API 管理 |
@@ -49,7 +50,8 @@
 | * | `^/api/` | **否** | 是 | `_handle_api` |
 | * | `^/audit($|/)` | 是 | **否** | `_handle_audit` |
 
-**公开面**：`/favicon`、`/login`、`/health`、`/static/vendor/*`、`/api/*`（API Key）。  
+**公开面**：`/favicon`、`/login`、`/health`、`/api/checkall`（独立探针页，只读、无 Key）、`/static/vendor/*`、`/api/*`（API Key）。  
+`/api/checkall` 只读取启用接口清单（`api_probe.collect_endpoints`）并输出**自包含独立页面**（无侧栏/公共资产/会话 Cookie）；探测由浏览器端 GET 执行，不经服务端代理，因此跨域失败会作为「异常」呈现。  
 preview 路由 `conn=None`——config 不能假设总有连接。  
 `/audit` 只连 audit.db。
 

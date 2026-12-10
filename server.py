@@ -13,6 +13,7 @@ server.py — HTTP 服务器入口
   GET  /login         → 登录页
   POST /login         → 登录表单提交
   GET  /logout        → 退出（清除 session）
+  GET  /api/checkall  → 免登录 API 可用性探针页（独立页，需放在 /api/ 通配之前）
   /config*            → config.py
   /report*            → report.py
   /export*            → export.py
@@ -37,6 +38,7 @@ import scheduler
 import render
 import export as export_mod
 import api_handler
+import api_probe
 import audit_db
 import audit_page
 import file_permissions
@@ -204,6 +206,8 @@ ROUTES = [
     RouteEntry(r"^/config($|/)", "*", True, True, "_handle_config"),
     RouteEntry(r"^/report($|/)", "*", True, True, "_handle_report"),
     RouteEntry(r"^/export($|/)", "*", True, True, "_handle_export"),
+    # 探针页必须排在 ^/api/ 通配之前，否则会被 API 路由吃掉
+    RouteEntry(r"^/api/checkall$", "GET", False, True, "_handle_api_probe"),
     RouteEntry(r"^/api/", "*", False, True, "_handle_api"),
     RouteEntry(r"^/audit($|/)", "*", True, False, "_handle_audit"),
 ]
@@ -558,6 +562,11 @@ class ReportHandler(http.server.BaseHTTPRequestHandler):
             "status": "ok",
             "uptime": uptime,
         }).encode("utf-8"))
+
+    def _handle_api_probe(self, method, path, query, conn=None):
+        """免登录 API 探针页：服务端注入启用接口清单，浏览器端串行只读探测。"""
+        body = api_probe.build_page(conn)
+        self._send_html(200, body)
 
     def _handle_login(self, method=None, path=None, query=None, conn=None):
         """处理登录表单提交。
