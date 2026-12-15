@@ -142,24 +142,16 @@ def _remove_stale_versioned(file_path: str, keep: str) -> None:
         logging.warning("static_cache 清理旧版本文件失败: %s", e)
 
 
-def try_read(file_path: str, config_version: str, ttl_hours: int) -> str | None:
-    """
-    命中判定并读取文件内容。
+def resolve_generation_file(
+        file_path: str, config_version: str) -> tuple[str | None, str | None]:
+    """返回 (生成文件路径, 文件内容)；缺失/版本不符/IO 异常返回 (None, None)。
 
-    命中条件（三者全满足）：
-    1. 文件存在
-    2. 版本一致：
-       - 文件含对象类型 meta 节点（默认输出）→ meta.config_version 与当前配置版本一致
-       - 文件无 meta 节点（自定义输出模板未引用 {{meta}}，或 meta 被改写为
-         非对象值）→ 文件名为 {url_path}.v{版本8}.json 且版本前缀与当前配置版本一致
-    3. mtime 未超 TTL（ttl_hours=0 表示永不过期）
-
-    命中返回文件内容字符串，否则返回 None（调用方回退完整计算链路）。
-    文件损坏/IO 异常视为 miss，静默降级。
+    判定口径与 try_read 完全一致（含对象 meta → 稳定文件；无 meta → 版本
+    文件），供 TTL 命中判定与调度器超期扫描共用，避免两处漂移。
     """
     try:
         if not os.path.isfile(file_path):
-            return None
+            return None, None
         with open(file_path, "r", encoding="utf-8") as f:
             content = f.read()
         try:
@@ -170,26 +162,63 @@ def try_read(file_path: str, config_version: str, ttl_hours: int) -> str | None:
             meta = None
         if isinstance(meta, dict) and meta.get("config_version") is not None:
             if meta.get("config_version") != config_version:
-                return None
-            read_path = file_path
-            read_content = content
-        else:
-            # 无 meta 节点（模板未引用 {{meta}} 或 meta 被改写为非对象值）：
-            # 无法自证版本。版本体现在文件名（write_versioned_file 写入），
-            # 改库即版本变化 → 精确版本路径不存在 → miss，不依赖进程内存状态。
-            version_path = _versioned_path(file_path, config_version[:8])
-            if not os.path.isfile(version_path):
-                return None
-            read_path = version_path
-            with open(version_path, "r", encoding="utf-8") as f:
-                read_content = f.read()
-        mtime = os.path.getmtime(read_path)
-        if ttl_hours > 0 and time.time() - mtime > ttl_hours * 3600:
-            return None
-        return read_content
+                return None, None
+            return file_path, content
+        # 无 meta 节点：版本体现在文件名（write_versioned_file 写入），
+        # 改库即版本变化 → 精确版本路径不存在 → miss，不依赖进程内存状态。
+        version_path = _versioned_path(file_path, config_version[:8])
+        if not os.path.isfile(version_path):
+            return None, None
+        with open(version_path, "r", encoding="utf-8") as f:
+            return version_path, f.read()
     except Exception as e:
         logging.warning("static_cache 读取失败: %s", e)
+        return None, None
+
+
+def try_read(file_path: str, config_version: str, ttl_hours: int) -> str | None:
+    """
+    命中判定并读取文件内容。
+
+    命中条件：生成文件存在且版本一致（判定细节见 resolve_generation_file），
+    且 mtime 未超 TTL（ttl_hours=0 表示永不过期）。
+
+    命中返回文件内容字符串，否则返回 None（调用方回退完整计算链路）。
+    文件损坏/IO 异常视为 miss，静默降级。
+    """
+    read_path, read_content = resolve_generation_file(file_path, config_version)
+    if read_path is None:
         return None
+    try:
+        mtime = os.path.getmtime(read_path)
+    except OSError as e:
+        logging.warning("static_cache 读取失败: %s", e)
+        return None
+    if ttl_hours > 0 and time.time() - mtime > ttl_hours * 3600:
+        return None
+    return read_content
+
+
+def is_expired(file_path: str, config_version: str, ttl_hours: int,
+               now: float = None) -> bool:
+    """稳定文件是否已失效（供调度器超期扫描使用）。
+
+    True 条件：稳定文件存在且①版本不符/生成文件缺失（旧内容仍会被 NGINX
+    直出，必须清理），或②生成文件 mtime 超过 ttl_hours。
+    ttl_hours<=0（永不过期）或稳定文件不存在返回 False。
+    """
+    if ttl_hours <= 0 or not os.path.isfile(file_path):
+        return False
+    gen_path, _ = resolve_generation_file(file_path, config_version)
+    if gen_path is None:
+        return True
+    try:
+        mtime = os.path.getmtime(gen_path)
+    except OSError as e:
+        logging.warning("static_cache 读取失败: %s", e)
+        return True
+    now = time.time() if now is None else now
+    return now - mtime > ttl_hours * 3600
 
 
 def write_file(file_path: str, content: str) -> bool:

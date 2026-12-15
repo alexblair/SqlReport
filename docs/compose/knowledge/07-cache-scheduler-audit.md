@@ -23,7 +23,9 @@
 
 ## L3 静态 API 缓存（`static_cache`）
 
-见 `05-api.md`。`enable` 默认 true；`try_read` 校验版本+TTL(mtime)；`write_versioned_file` 无 meta 模板端点；`invalidate` 删稳定+全部 v*；`record_invalidated` 仅展示不参与命中（`_last_invalidated` 有界 512，读写均持 `_last_invalidated_lock` —— B6-6）。
+见 `05-api.md`。`enable` 默认 true；`try_read` 校验版本+TTL(mtime)；`resolve_generation_file` 是生成文件判定（有对象 meta→稳定文件，无 meta→版本文件）的单一来源，`try_read` 与 `is_expired` 共用；`write_versioned_file` 无 meta 模板端点；`invalidate` 删稳定+全部 v*；`record_invalidated` 仅展示不参与命中（`_last_invalidated` 有界 512，读写均持 `_last_invalidated_lock` —— B6-6）。
+
+**超期扫描（2026-12-15）**：NGINX `location ^~ /api/` 的 `try_files $uri @backend` 是静态优先，文件在就直出、请求到不了应用 → 应用侧 TTL/版本判定无机会执行。调度器新增独立节拍扫描：按 `resolve_generation_file` 判定生成文件 + `is_expired`（版本不符/生成文件缺失/TTL 超期均失效，`ttl=0` 跳过），对**公开端点**调用 `static_cache.invalidate(url_path)` 删文件；下次访问 NGINX 落空回源，应用按 miss 重建并记审计。受鉴权保护端点跳过（回源会 401，应走保活重建）。详见 `docs/compose/spec/2026-12-15-static-cache-expiry-sweep-design.md`。
 
 ## 定时任务（`scheduler`）
 
@@ -39,6 +41,7 @@
 - misfire：启动扫描 interval 合并 / daily skip|run_once；**启动扫描与 tick 派发共用 `config_db.get_due_schedules`**（不得各写一份带阈值的 SQL）
 - 执行：`execute_report(..., force_rebuild=True)`；成功回写 Redis+L1  
 - 保活 tick：剩余 TTL < ahead → rebuild + 联动 `rebuild_static_endpoint_file`；**按独立节拍 `_KEEPALIVE_INTERVAL_SECONDS=300` 跑**（曾随 tick_seconds=30 每轮全量扫，`_next_keepalive_at` 是死字段；B4-1 修）；连接必须 try/finally 包住（曾无外壳，SELECT 抛异常即泄漏）
+- 静态超期扫描 tick：`_STATIC_SWEEP_INTERVAL_SECONDS=300`，`_maybe_run_static_cache_sweep` → `run_static_cache_sweep`；删超期静态文件让 NGINX 回源触发惰性重建（与保活「覆盖写回、延寿」互补）；`log_type=scheduler`、`action=expire_static_cache`
 - 审计：`log_type=scheduler`；任务级开关默认关  
 - **任务永久停摆**（曾：`_run_schedule` 的取连接在 `try:` **之外**，抛异常时 `finally` 不执行 → `sid` 永留 `_running` → 每轮 `run_tick` 都 `continue` 跳过且无告警；B4-2 修，取连接移入 try + `conn=None` 判空关闭）  
 - worker **自建配置库连接**  
@@ -103,7 +106,8 @@ MySQL、完全绕过三层缓存，10 万行导出 1519.7ms；并入后 359.2ms�
 2. 保活 vs 页面 refresh 行为不同  
 3. 排除树损坏 → 按不排除跑（可能执行）  
 4. 删除报表要清调度绑定（FK 不可靠）  
-5. 审计失败不阻断业务——「没日志」先看 warning  
+5. 审计失败不阻断业务——「没日志」先看 warning
+6. 静态文件超期扫描只处理公开端点；受保护端点回源会 401，必须走保活重建而不是删除文件  
 
 ---
 最后核对：explore-2/3 报告

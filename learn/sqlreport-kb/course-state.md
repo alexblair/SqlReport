@@ -43,6 +43,7 @@
 | ui-redesign / UI v2「石墨·鸢尾」布局与组件口径 | mastered | 改页面布局/组件/CSS 前读 06 卷与 visual-spec |
 | vendor hash = CSS+JS 拼接哈希 | mastered | 改 CSS/JS |
 | L1/L2/L3 + 保活先算后换 | mastered | 改缓存 |
+| 静态文件生命周期：建立(miss落盘)→存活(NGINX直出/应用hit)→失效(配置变更/超期扫描删文件)→重建(首次访问回源)；超期判定与 `try_read` 共用 `resolve_generation_file`，只删公开端点 | mastered | 改 static_cache / scheduler 扫描 / NGINX 静态优先时 |
 | scheduler exclusions ≠ nested_filter | mastered | 改调度 |
 | 审计 type（含 `cors` 拦截诊断） | mastered | 改审计 |
 | unittest 入口 + `-t .` 隔离（硬性 #8） | mastered | 跑全量测试时 |
@@ -88,7 +89,7 @@ kb=<repo>/docs/compose/knowledge/   # 仓库根相对；主目录可变，勿写
 index=codegraph ok（计数与版本以 docs/compose/knowledge/README.md 为准）
 sources=code+AGENTS+README+explore agents
 gaps=none blocking
-last_sync=2026-12-10（免登录 API 独立探针页 `/api/checkall`：服务端注入启用接口清单 + 浏览器端串行探测/状态色标 + 公开正常接口「查看数据」+ ≤1024px 卡片布局，确认稿同日确认；踩坑 `ensure_api_prefix` 入参是不含 `/api/` 的后缀，禁用于已带前缀的存储路径；更早流水见 `docs/compose/reports/`）
+last_sync=2026-12-15（静态缓存文件超期扫描：调度器 300s 独立节拍删超期公开端点文件，NGINX 静态优先落空回源后由首次访问按 miss 重建；`resolve_generation_file` 统一判定口径；spec/plan 同日入库；更早流水见 `docs/compose/reports/`）
 ```
 
 > 变更史归档在 `docs/compose/reports/` 与各 spec；本文件只保留当前状态。

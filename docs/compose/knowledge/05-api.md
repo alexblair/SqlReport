@@ -87,6 +87,8 @@ GET xxx.json
 - 端点无 `{{meta}}` 模板 → **版本化文件名** `*.v{ver8}.json` 判定
 - 权限根：`{static_cache.dir}/api`（`file_permissions` 只管这里）
 - 配置变更：`config_db._invalidate_api_static_cache*`
+- 超期：调度器每 300s 扫描（`static_cache.is_expired`，判定口径与 `try_read` 共用），对公开端点 `static_cache.invalidate` 删稳定+版本文件；NGINX 静态优先规则落空后回源，由首次访问按 miss 重建。受鉴权保护端点跳过（回源 401，改走保活重建）。详见 `docs/compose/spec/2026-12-15-static-cache-expiry-sweep-design.md`
+- NGINX 的 `try_files $uri @backend` 只按文件是否存在直出，不判 TTL/版本、忽略 query string；所以代理路径下应用日志只在「回源重建」那次出现
 
 ## 日志双轨
 

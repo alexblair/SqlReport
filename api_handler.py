@@ -263,6 +263,11 @@ def _compute_static_config_version(endpoint: dict, report: dict) -> str:
     return _md5_hex("|".join(parts))
 
 
+def compute_static_config_version(endpoint: dict, report: dict) -> str:
+    """公开别名：版本算法单一来源，供调度器超期扫描复用（禁止另写一份）。"""
+    return _compute_static_config_version(endpoint, report)
+
+
 def rebuild_static_endpoint_file(conn, endpoint: dict,
                                  record_invalidation: bool = True,
                                  headers: dict | None = None) -> tuple:
@@ -746,6 +751,12 @@ def _endpoint_valid_keys(conn, endpoint: dict) -> tuple[list[str], bool]:
         return [], True
     old = endpoint.get("api_key", "") or ""
     return ([old] if old else []), False
+
+
+def is_endpoint_public(conn, endpoint: dict) -> bool:
+    """端点是否公开（无启用 Key 且旧列为空），供调度器扫描判定能否回源重建。"""
+    keys, has_records = _endpoint_valid_keys(conn, endpoint)
+    return not keys and not has_records
 
 
 def _build_cors_headers(endpoint: dict, headers: dict) -> dict:

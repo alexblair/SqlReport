@@ -16,6 +16,7 @@
 
 import json
 import logging
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -27,6 +28,7 @@ import db
 import redis_cache
 import report as report_mod
 import api_handler
+import static_cache
 
 # 连续失败熔断阈值：达到后 tick 不再自动派发，手动触发不受限。
 # 权威值在 config_db（阈值 SQL 由它执行）；此处引用同一对象，**不得另赋字面量**
@@ -37,6 +39,10 @@ MAX_FAIL_COUNT = config_db.MAX_FAIL_COUNT
 #: 不需要跟着 tick_seconds（默认 30s）跑——那样每 tick 都要全量扫
 #: report_configs 并探测 Redis，纯浪费。
 _KEEPALIVE_INTERVAL_SECONDS = 300
+
+#: 静态缓存文件超期扫描的独立节拍（秒）。删除超期文件后，NGINX 静态优先
+#: 规则会回源到应用，由首次访问按 miss 重建；不必跟 tick_seconds 每轮扫。
+_STATIC_SWEEP_INTERVAL_SECONDS = 300
 
 
 # ---------------------------------------------------------------------------
@@ -278,6 +284,8 @@ class ReportScheduler:
         self._running_lock = threading.Lock()
         # 保活独立节拍：与定时 tick 共用线程循环，按各自间隔推进
         self._next_keepalive_at = 0.0
+        # 静态缓存超期扫描节拍（与保活互不干扰）
+        self._next_static_sweep_at = 0.0
         self._cache = cache  # None → execute_report 使用全局进程缓存
 
     # ------------------------------------------------------------------
@@ -316,6 +324,10 @@ class ReportScheduler:
                 self._maybe_run_keepalive()
             except Exception:
                 logging.exception("调度器保活 tick 异常")
+            try:
+                self._maybe_run_static_cache_sweep()
+            except Exception:
+                logging.exception("调度器静态缓存超期扫描异常")
 
     # ------------------------------------------------------------------
     # 到期扫描与执行
@@ -708,6 +720,74 @@ class ReportScheduler:
             except Exception as e:
                 logging.warning("保活静态联动失败 endpoint=%s: %s",
                                 ep.get("url_path"), e)
+
+    # ------------------------------------------------------------------
+    # 静态缓存文件超期扫描（删除即失效，重建由首次访问触发）
+    # ------------------------------------------------------------------
+
+    def _maybe_run_static_cache_sweep(self, now: float = None) -> dict:
+        """按独立节拍扫描超期静态缓存文件（未到点返回空统计）。
+
+        先推时间戳再跑：扫描抛异常时下个 tick 不会立刻重试（与保活同构）。
+        """
+        now = time.time() if now is None else now
+        if now < self._next_static_sweep_at:
+            return {}
+        self._next_static_sweep_at = now + _STATIC_SWEEP_INTERVAL_SECONDS
+        return self.run_static_cache_sweep(now=now)
+
+    def run_static_cache_sweep(self, now: float = None) -> dict:
+        """删除超期的静态 API 缓存文件；返回 {checked, expired, removed, protected}。
+
+        判定口径与 static_cache.try_read 共用：版本不符/生成文件缺失/TTL
+        超期都判失效；ttl_hours<=0 跳过。只处理公开端点——受保护端点删除后
+        回源会在静态分支前 401，应走保活重建。单端点异常只记 warning。
+        """
+        now = time.time() if now is None else now
+        stats = {"checked": 0, "expired": 0, "removed": 0, "protected": 0}
+        conn = db.get_config_db()
+        try:
+            for ep in db.get_all_api_endpoints(conn):
+                if not int(ep.get("enabled", 1) or 0) \
+                        or not int(ep.get("static_cache", 1) or 0):
+                    continue
+                url_path = ep.get("url_path") or ""
+                file_path = static_cache.resolve_file_path(url_path.lstrip("/"))
+                if file_path is None or not os.path.isfile(file_path):
+                    continue
+                rpt = db.get_report(conn, ep.get("report_id"))
+                if rpt is None:
+                    continue
+                ttl_hours = int(rpt.get("cache_ttl_hours", 0) or 0)
+                if ttl_hours <= 0:
+                    continue
+                stats["checked"] += 1
+                # 受保护端点：回源前鉴权会 401，删除无法触发重建 → 跳过
+                if not api_handler.is_endpoint_public(conn, ep):
+                    stats["protected"] += 1
+                    continue
+                version = api_handler.compute_static_config_version(ep, rpt)
+                if not static_cache.is_expired(
+                        file_path, version, ttl_hours, now=now):
+                    continue
+                stats["expired"] += 1
+                try:
+                    if static_cache.invalidate(url_path):
+                        stats["removed"] += 1
+                        config_db._write_audit_log(
+                            "system", "expire_static_cache", "api_endpoint",
+                            ep.get("id"), url_path,
+                            after_value={"url_path": url_path,
+                                         "ttl_hours": ttl_hours},
+                            log_type="scheduler")
+                except Exception as e:
+                    logging.warning("静态缓存超期删除失败 endpoint=%s: %s",
+                                    url_path, e)
+        finally:
+            conn.close()
+        if stats["removed"]:
+            logging.info("静态缓存超期扫描: 删除 %s 个文件", stats["removed"])
+        return stats
 
 
 # ---------------------------------------------------------------------------

@@ -99,6 +99,7 @@
 | 报表卡片写状态 | `report.render_report_selector`：纯读无标 / 含写拒绝=禁止写黄 / 含写放行=写操作红 | `/report` 报表中心卡片 |
 | 用户可见术语（缓存/品牌等） | `docs/compose/spec/ui-redesign-visual-spec.md` §5 术语表 | render 缓存徽标/横幅、标题 |
 | 全量输出护栏 | `allow_all_output` + `max_rows` | report / export / api |
+| 静态缓存生成文件判定 / 失效 | `static_cache.resolve_generation_file`（`try_read` 与 `is_expired` 共用）→ `static_cache.invalidate`（删稳定 + 全部 `.v*.json`）；调度器 300s 扫描只处理公开端点 | api_handler / scheduler / NGINX 静态优先回源 |
 | 页面骨架/CSS/JS | `render.render_page_header/footer`、`_NAV_GROUPS`（侧栏三态收缩 + `set_request_user`）、`_BASE/_COMMON_*`（设计令牌）；hash 含 CSS+JS | 全站 |
 | 表单 flash/302 模式 | 各 `handle_*` 返回 `(code, url, headers)` | config / report |
 
