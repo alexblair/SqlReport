@@ -1197,12 +1197,12 @@ class TestBuildControlsBarHtml(unittest.TestCase):
         self.assertNotIn("refresh=1", result)
 
     def test_field_settings_button(self):
-        """包含字段设置按钮（打开抽屉）"""
+        """包含字段设置按钮（进入表头编辑模式）"""
         result = build_controls_bar_html(1, 20, [], [], "", ["id", "name"], 0,
                                           "", 100, 5)
         self.assertIn("字段设置", result)
-        self.assertIn("fieldSettingsPanel", result)
-        self.assertIn("openPanel", result)
+        self.assertIn("enterFieldEdit()", result)
+        self.assertIn("fieldSettingsBtn", result)
 
     def test_sort_settings_button(self):
         """包含排序设置按钮（打开抽屉）"""
@@ -1212,52 +1212,58 @@ class TestBuildControlsBarHtml(unittest.TestCase):
         self.assertIn("sortSettingsPanel", result)
 
 class TestBuildFieldSettingsPanelHtml(unittest.TestCase):
-    """build_field_settings_panel_html 函数测试"""
+    """build_field_settings_panel_html 函数测试（v3：独立工作区 + 字段墙）"""
 
-    def test_contains_panel_div(self):
-        """包含面板容器"""
+    def test_contains_workspace_panel(self):
+        """包含独立工作区容器（整屏切换，不是压住表格的浮层）"""
         result = build_field_settings_panel_html(["id", "name"], ["id", "name"])
         self.assertIn('id="fieldSettingsPanel"', result)
+        self.assertIn('class="field-workspace"', result)
         self.assertIn("字段设置", result)
+        self.assertIn('id="fieldShownWall"', result)
+        self.assertIn('id="fieldHiddenWall"', result)
 
-    def test_visible_fields_checked(self):
-        """可见字段被选中"""
+    def test_hidden_fields_in_hidden_wall(self):
+        """隐藏字段进入未显示字段墙；已显示列在已显示墙"""
         result = build_field_settings_panel_html(["id", "name", "age"], ["id", "name"])
-        self.assertIn('value="id" checked', result)
-        self.assertIn('value="name" checked', result)
+        self.assertIn('id="fieldHiddenWall"', result)
+        self.assertIn('class="field-ws-chip hidden-chip"', result)
+        self.assertIn('data-col="age"', result)
+        self.assertIn('id="fieldShownWall"', result)
+        self.assertIn('class="field-ws-chip shown-chip"', result)
 
-    def test_hidden_fields_not_checked(self):
-        """隐藏字段未被选中"""
-        result = build_field_settings_panel_html(["id", "name", "age"], ["id", "name"])
-        self.assertIn('value="age"', result)
-        # age 不应被 checked
-        self.assertNotIn('value="age" checked', result)
+    def test_all_columns_and_samples_available(self):
+        """全部列名 + 首行示例随面板下发，供 JS 重绘与核对"""
+        result = build_field_settings_panel_html(
+            ["id", "name", "age"], ["id", "name"], first_row={"id": "1", "name": "Alice"})
+        self.assertIn('id="fieldAllCols"', result)
+        for col in ("id", "name", "age"):
+            self.assertIn(f'value="{col}"', result)
+        self.assertIn('data-sample="1"', result)
+        self.assertIn('首行：1', result)
+        self.assertIn('首行：Alice', result)
+        self.assertIn('data-sample="—"', result)  # 无首行值的列降级为 —
 
-    def test_move_buttons(self):
-        """包含上下移动按钮"""
-        result = build_field_settings_panel_html(["id", "name", "age"], ["id", "name", "age"])
-        self.assertIn("class=\"field-up\"", result)
-        self.assertIn("class=\"field-down\"", result)
-
-    def test_apply_and_select_buttons(self):
-        """包含全选、全不选、应用按钮"""
+    def test_edit_action_buttons(self):
+        """包含全部隐藏 / 全部显示 / 恢复默认 / 取消 / 应用"""
         result = build_field_settings_panel_html(["id"], ["id"])
-        self.assertIn("全选", result)
-        self.assertIn("全不选", result)
+        self.assertIn("全部隐藏", result)
+        self.assertIn("全部显示", result)
+        self.assertIn("恢复默认", result)
         self.assertIn("应用", result)
+        self.assertIn("取消", result)
+        self.assertIn("fieldEditHideAll()", result)
+        self.assertIn("fieldEditShowAll()", result)
+        self.assertIn("applyFieldSettings()", result)
 
-    def test_drag_handle(self):
-        """包含拖拽手柄"""
-        result = build_field_settings_panel_html(["id"], ["id"])
-        self.assertIn("drag-handle", result)
+    def test_search_and_drag_hint(self):
+        """工作区支持搜索与拖拽提示，字段卡片带拖拽手柄"""
+        result = build_field_settings_panel_html(["id", "name"], ["id"])
+        self.assertIn('id="fieldWsSearch"', result)
+        self.assertIn("field-ws-chip", result)
+        self.assertIn('draggable="true"', result)
         self.assertIn("⠿", result)
-
-    def test_field_list_responsive_grid(self):
-        """fieldList 应为响应式多列网格（ui-form-wide-layout 矩阵 C）"""
-        result = build_field_settings_panel_html(["id", "name"], ["id", "name"])
-        self.assertIn('id="fieldList"', result)
-        self.assertIn("grid-template-columns:1fr", result)
-        self.assertNotIn("flex-direction:column", result)
+        self.assertIn("搜索字段名称", result)
 
 
 # ===================================================================

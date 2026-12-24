@@ -39,7 +39,8 @@ from result_transform import (select_columns,
                               NUMERIC_FILTER_OPS,
                               validate_nested_filter, column_indices,
                               transform_rows)
-from query_executor import sql_contains_write, sql_has_persistent_write
+from query_executor import (sql_contains_write, sql_has_persistent_write,
+                            sql_has_write_statement)
 
 # PH-05 写操作护栏：拦截与警示共用文案（页面 flash / API 结构化错误 / 导出拒绝一致）
 WRITE_DENIED_MESSAGE = "该报表包含写操作语句且未开启『允许执行写操作』"
@@ -62,11 +63,13 @@ from render import (
     build_redis_banners_html as _build_redis_banners,
     build_debug_section_html, build_memo_section_html,
     build_current_rules_section_html,
+    build_report_preset_item_html,
     build_result_selector_html, build_cache_badge_html,
     build_sort_bar_html, build_table_header_html, build_table_body_html,
     build_controls_bar_html, build_export_modal_html,    filter_hidden_inputs,
     build_field_settings_panel_html,
     build_sort_settings_panel_html, build_filter_form_html,
+    PRESETS_CSS,
     build_filter_action_html, build_clear_filters_href,
     build_report_switcher_html,
     build_api_urls_section_html, build_flash_html,
@@ -570,7 +573,7 @@ def _render_page_header(title: str = None) -> str:
     批次6#27a：title 可选传入（如报表名），默认保持站点标题。
     """
     return render_page_header(title=title or "SqlReport", active_nav="report",
-                              extra_css=markdown_render.codehilite_css() + _MD_CSS)
+                              extra_css=markdown_render.codehilite_css() + _MD_CSS + PRESETS_CSS)
 
 
 def _js_string(s: str) -> str:
@@ -625,6 +628,240 @@ _FOOTER_GLUE = r"""
       也要渲染出来。隐藏页卡不渲染（见 gotoTab）。 */
    renderTabMermaid(document.querySelector('.tabpanel.active'));
  }
+/* ---- 规则预设：保存/改名/删除均为异步 JSON 操作 ---------------------------
+   只修改预设记录并就地更新预设列表，不跳转、不刷新页面、不改当前规则/URL。
+   应用预设（<a href>）是唯一会切换规则/子表格的动作。 */
+function _presetPost(path, form) {
+  return fetch(path, {
+    method: 'POST',
+    /* FormData 直传会变 multipart/form-data，服务端按 urlencoded 解析会丢字段；
+       转 URLSearchParams 后 fetch 自动发 application/x-www-form-urlencoded。 */
+    body: new URLSearchParams(new FormData(form)),
+    credentials: 'same-origin',
+    headers: {'Accept': 'application/json'}
+  }).then(function(r) { return r.json(); });
+}
+function _presetShowError(data) {
+  var msg = (data && data.error) || '操作失败，请稍后重试';
+  if (typeof showFlashWarn === 'function') showFlashWarn(msg);
+  return msg;
+}
+function updatePresetBatchState(card) {
+  if (!card) return;
+  var checks = card.querySelectorAll('.preset-select');
+  var selected = card.querySelectorAll('.preset-select:checked');
+  var btn = card.querySelector('#preset-batch-delete');
+  var master = card.querySelector('#preset-select-all');
+  if (btn) {
+    btn.disabled = selected.length === 0;
+    btn.textContent = selected.length
+      ? ('删除所选（' + selected.length + '）') : '删除所选';
+  }
+  if (master) {
+    master.disabled = checks.length === 0;
+    master.checked = checks.length > 0 && selected.length === checks.length;
+    master.indeterminate = selected.length > 0 && selected.length < checks.length;
+  }
+}
+function toggleAllPresets(master) {
+  var card = master && master.closest ? master.closest('.card') : null;
+  if (!card) return;
+  var checks = card.querySelectorAll('.preset-select');
+  Array.prototype.forEach.call(checks, function(cb) {
+    cb.checked = !!master.checked;
+  });
+  updatePresetBatchState(card);
+}
+function startPresetRename(btn) {
+  var item = btn && btn.closest ? btn.closest('.preset-item') : null;
+  if (!item) return false;
+  var card = item.closest('.card') || document;
+  Array.prototype.forEach.call(card.querySelectorAll('.preset-item[data-renaming]'), function(other) {
+    if (other === item) return;
+    other.removeAttribute('data-renaming');
+    var otherName = other.querySelector('.preset-name');
+    var otherInput = other.querySelector('.preset-rename-form input[name="preset_name"]');
+    if (otherName && otherInput) otherInput.value = otherName.textContent.trim();
+  });
+  item.setAttribute('data-renaming', '1');
+  var nameEl = item.querySelector('.preset-name');
+  var input = item.querySelector('.preset-rename-form input[name="preset_name"]');
+  if (input) {
+    if (nameEl) input.value = nameEl.textContent.trim();
+    try { input.focus(); input.select(); } catch (e) {}
+  }
+  return false;
+}
+function cancelPresetRename(btn) {
+  var item = btn && btn.closest ? btn.closest('.preset-item') : null;
+  if (!item) return false;
+  item.removeAttribute('data-renaming');
+  var nameEl = item.querySelector('.preset-name');
+  var input = item.querySelector('.preset-rename-form input[name="preset_name"]');
+  if (nameEl && input) input.value = nameEl.textContent.trim();
+  var trigger = item.querySelector('.preset-rename-trigger');
+  if (trigger) try { trigger.focus(); } catch (e) {}
+  return false;
+}
+function deleteSelectedPresets(btn) {
+  var card = btn && btn.closest ? btn.closest('.card') : null;
+  if (!card) return;
+  var checked = card.querySelectorAll('.preset-select:checked');
+  if (!checked.length) {
+    _presetShowError({error: '请先勾选要删除的预设'});
+    return;
+  }
+  if (!window.confirm('确定删除选中的 ' + checked.length + ' 个预设？删除后不可恢复。')) return;
+  var reportId = card.getAttribute('data-report-id') || '';
+  var params = new URLSearchParams();
+  params.set('id', reportId);
+  var ids = [];
+  Array.prototype.forEach.call(checked, function(cb) {
+    ids.push(cb.value);
+    params.append('preset_ids', cb.value);
+  });
+  btn.disabled = true;
+  fetch('/report/preset/delete-batch', {
+    method: 'POST',
+    body: params,
+    credentials: 'same-origin',
+    headers: {'Accept': 'application/json'}
+  }).then(function(r) { return r.json(); })
+    .then(function(data) {
+      if (!data || !data.ok) { _presetShowError(data); return; }
+      var gone = {};
+      (data.deleted || ids).forEach(function(id) { gone[String(id)] = true; });
+      Array.prototype.forEach.call(card.querySelectorAll('.preset-item'), function(item) {
+        var cb = item.querySelector('.preset-select');
+        if (cb && gone[String(cb.value)]) item.remove();
+      });
+      var list = card.querySelector('.preset-list');
+      if (list && !list.querySelector('.preset-item')) {
+        list.innerHTML = '<div class="preset-empty">暂无预设。保存当前规则后可在此一键应用，并随时修改预设别名。</div>';
+      }
+    })
+    .catch(function() {
+      _presetShowError({error: '批量删除预设失败，请检查网络后重试'});
+    })
+    .then(function() {
+      updatePresetBatchState(card);
+    });
+}
+function savePresetAsync(event, form) {
+  if (event) event.preventDefault();
+  if (!form) return false;
+  var input = form.querySelector('input[name="preset_name"]');
+  var name = input ? input.value.trim() : '';
+  if (!name) {
+    _presetShowError({error: '请输入预设别名'});
+    if (input) try { input.focus(); } catch (e) {}
+    return false;
+  }
+  var btn = form.querySelector('button[type="submit"]');
+  if (btn) btn.disabled = true;
+  _presetPost(form.getAttribute('action') || '/report/preset/save', form)
+    .then(function(data) {
+      if (!data || !data.ok) { _presetShowError(data); return; }
+      var card = form.closest('.card') || form.parentNode;
+      var list = card.querySelector('.preset-list');
+      if (!list) {
+        list = document.createElement('div');
+        list.className = 'preset-list';
+        (form.parentNode || card).appendChild(list);
+      }
+      var empty = list.querySelector('.preset-empty');
+      if (empty) empty.remove();
+      if (data.item_html) list.insertAdjacentHTML('beforeend', data.item_html);
+      updatePresetBatchState(card);
+      if (input) { input.value = ''; try { input.focus(); } catch (e) {} }
+      var msg = form.querySelector('.preset-save-msg');
+      if (msg) {
+        msg.textContent = '已保存';
+        clearTimeout(savePresetAsync._timer);
+        savePresetAsync._timer = setTimeout(function() {
+          if (msg) msg.textContent = '';
+        }, 2500);
+      }
+    })
+    .catch(function() {
+      _presetShowError({error: '保存预设失败，请检查网络后重试'});
+    })
+    .then(function() {
+      if (btn) btn.disabled = false;
+    });
+  return false;
+}
+function renamePresetAsync(event, form) {
+  if (event) event.preventDefault();
+  if (!form) return false;
+  var input = form.querySelector('input[name="preset_name"]');
+  var name = input ? input.value.trim() : '';
+  if (!name) {
+    _presetShowError({error: '请输入预设别名'});
+    if (input) try { input.focus(); } catch (e) {}
+    return false;
+  }
+  var btn = form.querySelector('button[type="submit"]');
+  if (btn) btn.disabled = true;
+  _presetPost(form.getAttribute('action') || '/report/preset/rename', form)
+    .then(function(data) {
+      if (!data || !data.ok) { _presetShowError(data); return; }
+      var item = form.closest('.preset-item');
+      if (item) {
+        var newName = (data.preset && data.preset.name) || name;
+        var nameEl = item.querySelector('.preset-name');
+        if (nameEl) nameEl.textContent = newName;
+        if (input) input.value = newName;
+        var delForm = item.querySelector('form[action="/report/preset/delete"]');
+        if (delForm) delForm.setAttribute(
+          'data-confirm', '确定删除预设「' + newName + '」？删除后不可恢复。');
+      }
+      if (item && data.item_html) {
+        var card = item.closest('.card');
+        var tmp = document.createElement('div');
+        tmp.innerHTML = data.item_html.trim();
+        var fresh = tmp.firstElementChild;
+        if (fresh && item.parentNode) item.parentNode.replaceChild(fresh, item);
+        updatePresetBatchState(card);
+      }
+    })
+    .catch(function() {
+      _presetShowError({error: '修改预设别名失败，请检查网络后重试'});
+    })
+    .then(function() {
+      if (btn) btn.disabled = false;
+    });
+  return false;
+}
+function deletePresetAsync(event, form) {
+  if (event) event.preventDefault();
+  if (!form) return false;
+  var msg = form.getAttribute('data-confirm') || '确定删除该预设？';
+  if (!window.confirm(msg)) return false;
+  var btn = form.querySelector('button[type="submit"]');
+  if (btn) btn.disabled = true;
+  _presetPost(form.getAttribute('action') || '/report/preset/delete', form)
+    .then(function(data) {
+      if (!data || !data.ok) { _presetShowError(data); return; }
+      var item = form.closest('.preset-item');
+      var card = item && item.closest ? item.closest('.card') : null;
+      if (item) {
+        var list = item.parentNode;
+        item.remove();
+        if (list && !list.querySelector('.preset-item')) {
+          list.innerHTML = '<div class="preset-empty">暂无预设。保存当前规则后可在此一键应用，并随时修改预设别名。</div>';
+        }
+      }
+      updatePresetBatchState(card);
+    })
+    .catch(function() {
+      _presetShowError({error: '删除预设失败，请检查网络后重试'});
+    })
+    .then(function() {
+      if (btn) btn.disabled = false;
+    });
+  return false;
+}
  function openPanel(id) {
   var el = document.getElementById(id);
   if (!el) return;
@@ -667,73 +904,245 @@ function gotoTab(key) {
   renderTabMermaid(document.querySelector('.tabpanel[data-panel="' + key + '"]'));
 }
 document.addEventListener('keydown', function (e) {
-  if (e.key === 'Escape') closeAllPanels();
+  if (e.key === 'Escape') {
+    if (typeof cancelFieldEdit === 'function') cancelFieldEdit();
+    closeAllPanels();
+  }
 });
 document.addEventListener('click', function (e) {
   if (e.target && e.target.id === 'report-backdrop') closeAllPanels();
 });
 """
 _FOOTER_GLUE += r"""
-function toggleFieldItem(checkbox) {
-  var label = checkbox.closest('.field-item');
-  if (label) {
-    label.style.background = checkbox.checked ? '#f8fafc' : '#fff';
-  }
+/* ---- 字段设置 v3：独立工作区（编辑态整屏切换，不与底层表格叠层）----
+   已显示列卡片带第一行数据；两区均为 flex-wrap 字段墙；应用仍走 cols 参数。 */
+var _fieldWs = {
+  active: false,
+  cols: [],
+  shown: [],
+  applied: [],
+  samples: {},
+  search: ''
+};
+var _wsDrag = null;
+var _wsJustDragged = false;
+
+function _wsEl(id) { return document.getElementById(id); }
+function _wsPanel() { return _wsEl('fieldSettingsPanel'); }
+function _wsEsc(s) {
+  return String(s).replace(/[&<>"']/g, function(c) {
+    return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+  });
 }
-function moveField(btn, dir) {
-  var item = btn.closest('.field-item');
-  var list = document.getElementById('fieldList');
-  var items = Array.from(list.children);
-  var idx = items.indexOf(item);
-  var target = idx + dir;
-  if (target < 0 || target >= items.length) return;
-  if (dir === -1) {
-    list.insertBefore(item, items[target]);
+function _wsCssEsc(s) {
+  return (window.CSS && CSS.escape) ? CSS.escape(s) : String(s).replace(/"/g, '\\"');
+}
+function _wsHiddenCols() {
+  return _fieldWs.cols.filter(function(c) { return _fieldWs.shown.indexOf(c) === -1; });
+}
+function _wsIsDirty() {
+  return _fieldWs.shown.join('\u0001') !== _fieldWs.applied.join('\u0001');
+}
+function _wsClearDropMarks() {
+  var panel = _wsPanel();
+  if (!panel) return;
+  var marks = panel.querySelectorAll('.field-ws-drop-before, .field-ws-drop-after');
+  Array.prototype.forEach.call(marks, function(el) {
+    el.classList.remove('field-ws-drop-before');
+    el.classList.remove('field-ws-drop-after');
+  });
+  var sw = _wsEl('fieldShownWall');
+  if (sw) sw.classList.remove('field-ws-drop-show');
+  var hw = _wsEl('fieldHiddenWall');
+  if (hw) hw.classList.remove('field-ws-drop-hide');
+}
+function fieldEditRenderWorkspace() {
+  if (!_fieldWs.active) return;
+  var panel = _wsPanel();
+  if (!panel) return;
+  var search = _wsEl('fieldWsSearch');
+  var searchBox = _wsEl('fieldWsSearchWrap');
+  var q = search ? (search.value || '').trim().toLowerCase() : '';
+  _fieldWs.search = q;
+  if (searchBox) searchBox.classList.toggle('has-val', !!q);
+  var hidden = _wsHiddenCols();
+  var matches = function(c) { return !q || c.toLowerCase().indexOf(q) !== -1; };
+  var shownList = _fieldWs.shown.filter(matches);
+  var hiddenList = hidden.filter(matches);
+  var shownCount = _wsEl('fieldShownCount');
+  var hiddenCount = _wsEl('fieldHiddenCount');
+  if (shownCount) shownCount.textContent = String(_fieldWs.shown.length);
+  if (hiddenCount) hiddenCount.textContent = String(hidden.length);
+  var sub = _wsEl('fieldWsSub');
+  if (sub) sub.textContent = '共 ' + _fieldWs.cols.length + ' 列 · 已显示 ' + _fieldWs.shown.length + ' 列';
+  var summary = _wsEl('fieldWsSummary');
+  if (summary) summary.textContent = '已显示 ' + _fieldWs.shown.length + ' / 共 ' + _fieldWs.cols.length + ' 列';
+  var dirty = _wsEl('fieldWsDirty');
+  if (dirty) dirty.classList.toggle('on', _wsIsDirty());
+  var applyBtn = _wsEl('fieldApplyBtn');
+  if (applyBtn) applyBtn.disabled = _fieldWs.shown.length === 0;
+  var hideAllBtn = _wsEl('fieldHideAllBtn');
+  if (hideAllBtn) hideAllBtn.disabled = _fieldWs.shown.length === 0;
+  var showAllBtn = _wsEl('fieldShowAllBtn');
+  if (showAllBtn) showAllBtn.disabled = hidden.length === 0;
+  var stat = _wsEl('fieldWsStat');
+  if (stat) {
+    stat.textContent = q
+      ? ('匹配：已显示 ' + shownList.length + ' · 未显示 ' + hiddenList.length)
+      : (_fieldWs.shown.length === 0 ? '至少要保留一列' : '拖动排序即时生效，点应用后写回表格列顺序');
+  }
+  var shownHtml = '';
+  if (!_fieldWs.shown.length) {
+    shownHtml = '<div class="field-ws-empty">暂无显示列：从下方未显示字段中点击或拖入</div>';
+  } else if (!shownList.length) {
+    shownHtml = '<div class="field-ws-empty">已显示列中无匹配「' + _wsEsc(q) + '」</div>';
   } else {
-    list.insertBefore(item, items[target].nextSibling);
+    shownList.forEach(function(col) {
+      var idx = _fieldWs.shown.indexOf(col);
+      var leftDis = idx === 0 ? ' disabled' : '';
+      var rightDis = idx === _fieldWs.shown.length - 1 ? ' disabled' : '';
+      var sample = _fieldWs.samples[col] || '—';
+      shownHtml += '<div class="field-ws-chip shown-chip' + (q ? ' field-ws-hit' : '') + '" draggable="true" tabindex="0" '
+        + 'data-col="' + _wsEsc(col) + '" data-zone="shown">'
+        + '<span class="handle" title="拖动排序">⠿</span>'
+        + '<span class="idx">' + (idx + 1) + '</span>'
+        + '<span class="meta"><span class="name" title="' + _wsEsc(col) + '">' + _wsEsc(col) + '</span>'
+        + '<span class="sample" title="首行数据：' + _wsEsc(sample) + '">首行：' + _wsEsc(sample) + '</span></span>'
+        + '<span class="ops">'
+        + '<button type="button" class="ws-btn" data-ws-act="left" title="左移" aria-label="左移 ' + _wsEsc(col) + '"' + leftDis + '>◀</button>'
+        + '<button type="button" class="ws-btn" data-ws-act="right" title="右移" aria-label="右移 ' + _wsEsc(col) + '"' + rightDis + '>▶</button>'
+        + '<button type="button" class="ws-btn ws-btn-danger" data-ws-act="hide" title="隐藏该列" aria-label="隐藏 ' + _wsEsc(col) + '">×</button>'
+        + '</span></div>';
+    });
   }
-  updateMoveButtons();
+  var shownWall = _wsEl('fieldShownWall');
+  if (shownWall) shownWall.innerHTML = shownHtml;
+  var hiddenHtml = '';
+  if (!hidden.length) {
+    hiddenHtml = '<div class="field-ws-empty">全部字段都已显示</div>';
+  } else if (!hiddenList.length) {
+    hiddenHtml = '<div class="field-ws-empty">未显示字段中无匹配「' + _wsEsc(q) + '」</div>';
+  } else {
+    hiddenList.forEach(function(col) {
+      hiddenHtml += '<div class="field-ws-chip hidden-chip' + (q ? ' field-ws-hit' : '') + '" draggable="true" tabindex="0" '
+        + 'data-col="' + _wsEsc(col) + '" data-zone="hidden" title="点击加入末尾，或拖到上方指定位置">'
+        + '<span class="handle" title="拖到上方指定位置">⠿</span>'
+        + '<span class="name">' + _wsEsc(col) + '</span>'
+        + '<span class="plus">＋</span></div>';
+    });
+  }
+  var hiddenWall = _wsEl('fieldHiddenWall');
+  if (hiddenWall) hiddenWall.innerHTML = hiddenHtml;
 }
-function updateMoveButtons() {
-  var list = document.getElementById('fieldList');
-  var items = Array.from(list.children);
-  items.forEach(function(item, i) {
-    var up = item.querySelector('.field-up');
-    var down = item.querySelector('.field-down');
-    if (up) up.disabled = (i === 0);
-    if (down) down.disabled = (i === items.length - 1);
-  });
+function _wsMove(col, dir) {
+  var i = _fieldWs.shown.indexOf(col);
+  var j = i + dir;
+  if (i < 0 || j < 0 || j >= _fieldWs.shown.length) return;
+  var t = _fieldWs.shown[i];
+  _fieldWs.shown[i] = _fieldWs.shown[j];
+  _fieldWs.shown[j] = t;
+  fieldEditRenderWorkspace();
+  var chip = document.querySelector('#fieldShownWall .field-ws-chip[data-col="' + _wsCssEsc(col) + '"]');
+  if (chip && chip.scrollIntoView) {
+    try { chip.scrollIntoView({block: 'nearest', inline: 'nearest'}); } catch (e) {}
+  }
 }
-function selectAllFields(checked) {
-  var list = document.getElementById('fieldList');
-  var checkboxes = list.querySelectorAll('input[type="checkbox"]');
-  checkboxes.forEach(function(cb) {
-    cb.checked = checked;
-    toggleFieldItem(cb);
+function _wsHide(col) {
+  _fieldWs.shown = _fieldWs.shown.filter(function(c) { return c !== col; });
+  fieldEditRenderWorkspace();
+}
+function _wsAdd(col) {
+  if (_fieldWs.shown.indexOf(col) === -1) _fieldWs.shown.push(col);
+  fieldEditRenderWorkspace();
+}
+function fieldEditClearSearch() {
+  var input = _wsEl('fieldWsSearch');
+  if (input) { input.value = ''; input.focus(); }
+  fieldEditRenderWorkspace();
+}
+function fieldEditHideAll() {
+  if (!_fieldWs.active) return;
+  _fieldWs.shown = [];
+  fieldEditRenderWorkspace();
+  var input = _wsEl('fieldWsSearch');
+  if (input) { try { input.focus(); } catch (e) {} }
+}
+function fieldEditShowAll() {
+  if (!_fieldWs.active) return;
+  _wsHiddenCols().forEach(function(c) { _fieldWs.shown.push(c); });
+  fieldEditRenderWorkspace();
+}
+function fieldEditReset() {
+  if (!_fieldWs.active) return;
+  _fieldWs.shown = _fieldWs.cols.slice();
+  var input = _wsEl('fieldWsSearch');
+  if (input) input.value = '';
+  fieldEditRenderWorkspace();
+}
+function enterFieldEdit() {
+  var panel = _wsPanel();
+  if (!panel || _fieldWs.active) return;
+  var inputs = panel.querySelectorAll('#fieldAllCols input');
+  if (!inputs.length) return;
+  var cols = [];
+  var samples = {};
+  Array.prototype.forEach.call(inputs, function(inp) {
+    cols.push(inp.value);
+    samples[inp.value] = inp.getAttribute('data-sample') || '—';
   });
+  var wrap = _wsEl('reportDataTableWrap');
+  var applied = [];
+  if (wrap) {
+    var ths = wrap.querySelectorAll('th[data-col]');
+    Array.prototype.forEach.call(ths, function(th) {
+      if (th.style.display !== 'none' && !th.classList.contains('col-hidden')) {
+        applied.push(th.getAttribute('data-col'));
+      }
+    });
+  }
+  if (!applied.length) {
+    applied = cols.filter(function(c) {
+      return !!panel.querySelector('#fieldShownWall .field-ws-chip[data-col="' + _wsCssEsc(c) + '"]');
+    });
+  }
+  _fieldWs.active = true;
+  _fieldWs.cols = cols;
+  _fieldWs.samples = samples;
+  _fieldWs.applied = applied.slice();
+  _fieldWs.shown = applied.slice();
+  _fieldWs.search = '';
+  var search = _wsEl('fieldWsSearch');
+  if (search) search.value = '';
+  panel.classList.add('on');
+  fieldEditRenderWorkspace();
+  if (search && !(window.matchMedia && window.matchMedia('(max-width:640px)').matches)) {
+    try { search.focus(); } catch (e) {}
+  }
+}
+function cancelFieldEdit() {
+  if (!_fieldWs.active) return;
+  _fieldWs.active = false;
+  _fieldWs.shown = [];
+  _fieldWs.search = '';
+  _wsDrag = null;
+  _wsJustDragged = false;
+  _wsClearDropMarks();
+  var panel = _wsPanel();
+  if (panel) panel.classList.remove('on');
+  var search = _wsEl('fieldWsSearch');
+  if (search) search.value = '';
 }
 function applyFieldSettings() {
-  /* 字段设置：勾选（可见性）+ 顺序（列表顺序）→ cols=逗号分隔（顺序即列序）
-     修复（用户反馈「字段顺序排序不生效」）：原实现只在「勾选数 < 总列数」时才带 cols，
-     于是"全部保留、仅调顺序"不会发送 cols → 服务端按默认列序渲染，顺序白白丢了。 */
-  var list = document.getElementById('fieldList');
-  var items = Array.from(list.children);
-  var cols = [];
-  items.forEach(function(item) {
-    var cb = item.querySelector('input[type="checkbox"]');
-    if (cb && cb.checked) {
-      var colInput = item.querySelector('input[name="col_order"]');
-      if (colInput) cols.push(colInput.value);
-    }
-  });
-  if (cols.length === 0) {
+  /* 字段设置：编辑态 shown 顺序即列序 → cols=逗号分隔；仍走统一 URL 构造，
+     显式保留筛选/排序/嵌套条件等参数，避免组合操作互相清空。 */
+  if (!_fieldWs.active) return;
+  var cols = _fieldWs.shown.slice();
+  if (!cols.length) {
     showFlashWarn('至少要保留一列');
     return;
   }
-  var params = new URLSearchParams(window.location.search);
-  var url = buildReportUrl({cols: cols.join(',')});
-  navigateTo(url);
- }
+  navigateTo(buildReportUrl({cols: cols.join(',')}));
+}
 /* 统一构造报表页 URL：显式处理 sort/dir/cols，其余参数（nested_filter、sql_query、
    result、筛选参数等）一律原样透传，避免组合操作互相清空配置。 */
 function buildReportUrl(overrides) {
@@ -766,38 +1175,135 @@ function buildReportUrl(overrides) {
 }
 var _dragSrcEl = null;
 function initDragHandlers() {
-  var list = document.getElementById('fieldList');
-  if (!list) return;
-  if (list.dataset.dragBound === '1') return;   /* 幂等：换页后元素重建，标记随元素 */
-  list.dataset.dragBound = '1';
-  list.addEventListener('dragstart', function(e) {
-    var item = e.target.closest('.field-item');
-    if (!item) return;
-    _dragSrcEl = item;
-    item.style.opacity = '0.4';
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', '');
-  });
-  list.addEventListener('dragover', function(e) {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    var item = e.target.closest('.field-item');
-    if (!item || item === _dragSrcEl) return;
-    var rect = item.getBoundingClientRect();
-    var midY = rect.top + rect.height / 2;
-    if (e.clientY < midY) {
-      list.insertBefore(_dragSrcEl, item);
-    } else {
-      list.insertBefore(_dragSrcEl, item.nextSibling);
+  _fieldWs.active = false;
+  _fieldWs.shown = [];
+  var panel = _wsPanel();
+  if (!panel) return;
+  if (panel.dataset.dragBound === '1') return;   /* 幂等：换页后元素重建，标记随元素 */
+  panel.dataset.dragBound = '1';
+  panel.addEventListener('click', function(e) {
+    if (!_fieldWs.active) return;
+    var btn = e.target && e.target.closest ? e.target.closest('[data-ws-act]') : null;
+    if (btn) {
+      e.preventDefault();
+      e.stopPropagation();
+      var chip = btn.closest('.field-ws-chip');
+      if (!chip) return;
+      var col = chip.getAttribute('data-col');
+      var act = btn.getAttribute('data-ws-act');
+      if (act === 'left') _wsMove(col, -1);
+      else if (act === 'right') _wsMove(col, 1);
+      else if (act === 'hide') _wsHide(col);
+      return;
     }
+    var hchip = e.target && e.target.closest ? e.target.closest('.field-ws-chip.hidden-chip') : null;
+    if (hchip && !_wsJustDragged) _wsAdd(hchip.getAttribute('data-col'));
   });
-  list.addEventListener('dragend', function(e) {
-    if (_dragSrcEl) {
-      _dragSrcEl.style.opacity = '';
-      _dragSrcEl = null;
-    }
-    updateMoveButtons();
+  panel.addEventListener('dragstart', function(e) {
+    if (!_fieldWs.active) return;
+    var chip = e.target && e.target.closest ? e.target.closest('.field-ws-chip') : null;
+    if (!chip) return;
+    _wsDrag = {col: chip.getAttribute('data-col'), from: chip.getAttribute('data-zone')};
+    _wsJustDragged = true;
+    chip.classList.add('field-ws-dragging');
+    try {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', _wsDrag.col);
+    } catch (err) {}
   });
+  panel.addEventListener('dragend', function(e) {
+    var chip = e.target && e.target.closest ? e.target.closest('.field-ws-chip') : null;
+    if (chip) chip.classList.remove('field-ws-dragging');
+    _wsClearDropMarks();
+    _wsDrag = null;
+    setTimeout(function() { _wsJustDragged = false; }, 0);
+  });
+  var shownWall = _wsEl('fieldShownWall');
+  if (shownWall) {
+    shownWall.addEventListener('dragover', function(e) {
+      if (!_fieldWs.active || !_wsDrag) return;
+      e.preventDefault();
+      _wsClearDropMarks();
+      var chip = e.target && e.target.closest ? e.target.closest('.field-ws-chip') : null;
+      if (chip && chip.getAttribute('data-zone') === 'shown') {
+        if (chip.getAttribute('data-col') === _wsDrag.col) return;
+        var r = chip.getBoundingClientRect();
+        if (e.clientX < r.left + r.width / 2) chip.classList.add('field-ws-drop-before');
+        else chip.classList.add('field-ws-drop-after');
+      } else {
+        shownWall.classList.add('field-ws-drop-show');
+      }
+    });
+    shownWall.addEventListener('drop', function(e) {
+      if (!_fieldWs.active || !_wsDrag) return;
+      e.preventDefault();
+      var col = _wsDrag.col;
+      var chip = e.target && e.target.closest ? e.target.closest('.field-ws-chip') : null;
+      if (chip && chip.getAttribute('data-zone') === 'shown') {
+        var target = chip.getAttribute('data-col');
+        if (target === col) {
+          _wsClearDropMarks();
+          _wsDrag = null;
+          _wsJustDragged = false;
+          return;
+        }
+        var r = chip.getBoundingClientRect();
+        var before = e.clientX < r.left + r.width / 2;
+        _fieldWs.shown = _fieldWs.shown.filter(function(c) { return c !== col; });
+        var ti = _fieldWs.shown.indexOf(target);
+        if (ti < 0) ti = _fieldWs.shown.length;
+        else if (!before) ti = ti + 1;
+        _fieldWs.shown.splice(ti, 0, col);
+      } else {
+        if (_fieldWs.shown.indexOf(col) === -1) _fieldWs.shown.push(col);
+        else if (_wsDrag.from === 'shown') {
+          _fieldWs.shown = _fieldWs.shown.filter(function(c) { return c !== col; });
+          _fieldWs.shown.push(col);
+        }
+      }
+      _wsClearDropMarks();
+      _wsDrag = null;
+      _wsJustDragged = false;
+      fieldEditRenderWorkspace();
+    });
+  }
+  var hiddenWall = _wsEl('fieldHiddenWall');
+  if (hiddenWall) {
+    hiddenWall.addEventListener('dragover', function(e) {
+      if (!_fieldWs.active || !_wsDrag) return;
+      e.preventDefault();
+      _wsClearDropMarks();
+      if (_wsDrag.from === 'shown') hiddenWall.classList.add('field-ws-drop-hide');
+    });
+    hiddenWall.addEventListener('dragleave', function(e) {
+      if (!hiddenWall.contains(e.relatedTarget)) hiddenWall.classList.remove('field-ws-drop-hide');
+    });
+    hiddenWall.addEventListener('drop', function(e) {
+      if (!_fieldWs.active || !_wsDrag) return;
+      e.preventDefault();
+      if (_wsDrag.from === 'shown') {
+        var col = _wsDrag.col;
+        _fieldWs.shown = _fieldWs.shown.filter(function(c) { return c !== col; });
+      }
+      _wsClearDropMarks();
+      _wsDrag = null;
+      _wsJustDragged = false;
+      fieldEditRenderWorkspace();
+    });
+  }
+  if (!window._fieldWsKeysBound) {
+    window._fieldWsKeysBound = true;
+    document.addEventListener('keydown', function(e) {
+      if (!_fieldWs.active || !e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+      var chip = e.target && e.target.closest ? e.target.closest('.field-ws-chip') : null;
+      if (!chip || chip.getAttribute('data-zone') !== 'shown') return;
+      e.preventDefault();
+      var col = chip.getAttribute('data-col');
+      _wsMove(col, e.key === 'ArrowLeft' ? -1 : 1);
+      var next = document.querySelector('#fieldShownWall .field-ws-chip[data-col="' + _wsCssEsc(col) + '"]');
+      if (next) next.focus();
+    });
+  }
 }
 document.addEventListener('DOMContentLoaded', initReportPage);
 """ + EXPORT_CLIPBOARD_JS + r"""
@@ -1283,13 +1789,36 @@ def execute_report(report_id: int, sql_query: str, pool_config: dict,
                     # ---- MySQL 查询 ----
                     clean_sql = sql_query.rstrip("; \t\n\r")
                     conn = None
+                    runtime_capture = bool(
+                        report is not None
+                        and sql_has_write_statement(sql_query)
+                        and not is_preview
+                        and not force_rebuild)
+                    runtime_stats = []
+                    runtime_connect_ms = None
+                    runtime_error = None
                     try:
                         # 连接建立与查询同受保护：MySQL 宕机（connect 立即抛
                         # InterfaceError）也须走下方过期快照兜底（docstring 承诺）
+                        _t_conn = time.perf_counter()
                         conn = db.create_mysql_connection(
                             pool_config, read_timeout=read_timeout)
-                        all_results = db.execute_mysql_query(conn, clean_sql, transactional=True)
+                        if runtime_capture:
+                            runtime_connect_ms = (
+                                time.perf_counter() - _t_conn) * 1000
+                        if runtime_capture:
+                            all_results = db.execute_mysql_query(
+                                conn, clean_sql, transactional=True,
+                                stats=runtime_stats)
+                        else:
+                            all_results = db.execute_mysql_query(
+                                conn, clean_sql, transactional=True)
                     except Exception as e:
+                        if runtime_capture:
+                            runtime_error = e
+                            if runtime_connect_ms is None:
+                                runtime_connect_ms = (
+                                    time.perf_counter() - _t_conn) * 1000
                         # 数据源失败（连接建立或查询期）→ 兜底读：尝试读取过期 Redis 快照
                         if _mgr and snapshot_key:
                             _snap = _mgr.get_snapshot(snapshot_key)
@@ -1307,6 +1836,19 @@ def execute_report(report_id: int, sql_query: str, pool_config: dict,
                     finally:
                         if conn is not None:
                             conn.close()
+                        if runtime_capture and (runtime_stats or runtime_error):
+                            try:
+                                import quality_check
+                                quality_check.record_runtime_check(
+                                    report, pool_config.get("id")
+                                    if isinstance(pool_config, dict) else None,
+                                    runtime_connect_ms, runtime_stats,
+                                    error_exc=runtime_error,
+                                    source="report_execute",
+                                    transaction_rolled_back=bool(runtime_error))
+                            except Exception:
+                                logging.warning("写报表执行时质量检测记录失败",
+                                                exc_info=True)
 
                     if cache_info is None:
                         # MySQL 查询成功 → 截断至 max_rows 后写入各层缓存
@@ -1840,8 +2382,18 @@ def _build_report_html(conn, report: dict, result: ReportResult,
     # ---- Debug 信息、当前规则、备注均委托给 render.py 渲染 ----
     debug_html = build_debug_section_html(
         pool_config, actual_sql, active_index, num_results, result_names, filters, sorts)
+    presets = []
+    if report_id > 0:
+        try:
+            presets = db.list_report_presets(conn, report_id)
+        except Exception as e:  # noqa: BLE001
+            logging.warning("加载报表 %d 规则预设失败: %s", report_id, e)
+            presets = []
     current_rules_html = build_current_rules_section_html(
-        filters, sorts, display_columns, all_columns, nested_filter=nested_filter)
+        filters, sorts, display_columns, all_columns, nested_filter=nested_filter,
+        presets=presets, report_id=report_id, active_index=active_index,
+        result_names=result_names, num_results=num_results,
+        page_size=qs_page_size, page=result.page)
     memo_html = build_memo_section_html(report.get("memo") or "", report_id)
 
     # ---- API URL 区域 ----
@@ -1895,17 +2447,18 @@ def _build_report_html(conn, report: dict, result: ReportResult,
     sort_bar_html = build_sort_bar_html(
         report_id, qs_page_size, sorts, filters, cols_param, result_param,
         nested_filter=nested_filter)
+    display_indices = column_indices(display_columns, all_columns)
     thead_str = build_table_header_html(
         all_columns, display_columns, sorts, filters, report_id, qs_page_size, cols_param, result_param,
         nested_filter=nested_filter)
 
-    display_indices = column_indices(display_columns, all_columns)
     # 批次5#19：空态区分——有筛选时显示「没有符合筛选条件的行」+ 清除筛选链接
     clear_filters_href = build_clear_filters_href(
         report_id, qs_page_size, sorts, cols_param, result_param, nested_filter=nested_filter)
     tbody = build_table_body_html(result.rows, display_indices,
                                   filters=filters or None,
-                                  clear_filters_href=clear_filters_href)
+                                  clear_filters_href=clear_filters_href,
+                                  display_columns=display_columns)
 
     # R2-D：详情页表格下方恒显分页条（单页/空结果也显示 ‹ 1 › + 跳转）
     pagination = _build_pagination(report_id, result.page, result.total_pages,
@@ -1928,7 +2481,14 @@ def _build_report_html(conn, report: dict, result: ReportResult,
         report_id, qs_page_size, sorts, cols_param, result_param, filters,
         nested_filter=nested_filter)
 
-    field_settings_html = build_field_settings_panel_html(all_columns, display_columns)
+    first_row_samples = {}
+    if result.rows:
+        _first_row = result.rows[0]
+        for _idx, _col in enumerate(all_columns):
+            if _idx < len(_first_row):
+                first_row_samples[_col] = format_cell(_first_row[_idx])
+    field_settings_html = build_field_settings_panel_html(
+        all_columns, display_columns, first_row=first_row_samples)
     sort_settings_html = build_sort_settings_panel_html(sorts, all_columns)
     filter_form_html = build_filter_form_html(filter_form_id, form_hidden_str)
 
@@ -1987,6 +2547,19 @@ def _build_report_html(conn, report: dict, result: ReportResult,
         edit_action = (
             f'<a href="/config/reports/{report_id}/edit" class="btn btn-secondary" '
             f'target="_blank" rel="noopener">编辑</a>')
+    quality_action = ""
+    if report_id > 0 and not sql_override:
+        if sql_has_write_statement(actual_sql):
+            quality_action = (
+                '<button type="button" class="btn btn-secondary" disabled '
+                'title="含写入语句的报表不提供主动检测；将在报表实际执行时自动记录检测结果">质量检测</button>')
+        else:
+            # 只查看该报表最近一次检测结果；发起新检测需在结果页点击「开始检测/重新检测」，避免每次查看都触发新一轮检测
+            quality_cols = f"&{cols_param}" if cols_param else ""
+            quality_action = (
+                f'<a href="/quality/report?id={report_id}{quality_cols}" '
+                f'class="btn btn-secondary" '
+                'title="查看该报表的质量检测结果">质量检测</a>')
     page_head = f'''
 <div class="page-head">
   <div>
@@ -1996,6 +2569,7 @@ def _build_report_html(conn, report: dict, result: ReportResult,
   </div>
   <div class="actions">
     <span class="summary-line">{cache_badge}</span>
+    {quality_action}
     {edit_action}
     <button type="button" class="btn btn-secondary" onclick="openPanel('modal-export')">导出</button>
     <form method="post" action="/report" style="display:inline">
@@ -2048,7 +2622,7 @@ def _build_report_html(conn, report: dict, result: ReportResult,
         + filter_action_html + clear_html
         + sort_bar_html
         + filter_form_html
-        + '<div class="table-wrap"><table>' + thead_str + tbody + "</table></div>"
+        + '<div class="table-wrap" id="reportDataTableWrap"><table>' + thead_str + tbody + "</table></div>"
         + pagination
         + "</div>"
     )
@@ -2219,6 +2793,310 @@ def _handle_refresh_cache(conn, form_data: dict) -> tuple[int, str, dict]:
     return 302, "/report?" + urllib.parse.urlencode(keep, doseq=True), {}
 
 
+# ---------------------------------------------------------------------------
+# 报表规则预设（保存 / 应用 / 改名 / 删除）
+# ---------------------------------------------------------------------------
+
+def _form_int(form_data: dict, key: str, default=None):
+    raw = _qs_val(form_data, key, "")
+    if raw in (None, ""):
+        return default
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return default
+
+
+def _rules_dict_from_form(form_data: dict):
+    """从表单隐藏域 rule_json 解析规则对象；空视为 {}，非法/非对象返回 None。"""
+    raw = _qs_val(form_data, "rule_json", "") or ""
+    if not raw.strip():
+        return {}
+    try:
+        rules = json.loads(raw)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return None
+    return rules if isinstance(rules, dict) else None
+
+
+def _result_index_from_rules(rules: dict, fallback=None):
+    """规则 JSON 的 result 键优先（与子表格关联）；否则用表单 result 回退。"""
+    raw = rules.get("result") if isinstance(rules, dict) else None
+    if raw is None:
+        return fallback
+    try:
+        return max(0, int(raw))
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _report_url_with_rules(report_id: int, rules: dict,
+                           result_index=None, page: int = 1,
+                           page_size: int = None, flash: str = None) -> str:
+    """由规则 JSON 构造报表页 URL（应用预设 / 保存等回跳的单一构造）。
+
+    显式只带 id/page/page_size + 规则 JSON 对应参数：应用预设时即等价于
+    用预设规则整体替换当前报表规则（旧筛选/排序/字段/嵌套条件全部丢弃）。
+    """
+    rules = rules if isinstance(rules, dict) else {}
+    pairs = [("id", str(int(report_id))), ("page", str(max(1, int(page or 1))))]
+    if page_size:
+        try:
+            ps = int(page_size)
+        except (TypeError, ValueError):
+            ps = 0
+        if ps > 0:
+            pairs.append(("page_size", str(ps)))
+    filters = rules.get("filters")
+    if isinstance(filters, list):
+        for f in filters:
+            if not isinstance(f, dict):
+                continue
+            col = f.get("col")
+            if col is None or str(col) == "":
+                continue
+            col = str(col)
+            val = f.get("val", f.get("value", ""))
+            if val is None:
+                val = ""
+            pairs.append(("f_" + col, str(val)))
+            op = f.get("op") or DEFAULT_OP
+            if str(op) not in (DEFAULT_OP, "nofilter"):
+                pairs.append(("op_" + col, str(op)))
+    sorts = rules.get("sorts")
+    if isinstance(sorts, list):
+        for s in sorts:
+            if not isinstance(s, dict):
+                continue
+            col = s.get("col")
+            if col is None or str(col) == "":
+                continue
+            d = s.get("dir") if s.get("dir") in ("asc", "desc") else "asc"
+            pairs.append(("sort", str(col)))
+            pairs.append(("dir", d))
+    cols = rules.get("columns")
+    if isinstance(cols, list):
+        cols = ",".join(str(c) for c in cols)
+    if cols:
+        pairs.append(("cols", str(cols)))
+    nf = rules.get("nested_filter")
+    if nf:
+        if isinstance(nf, (dict, list)):
+            pairs.append(("nested_filter", json.dumps(nf, ensure_ascii=False)))
+        elif isinstance(nf, str) and nf.strip():
+            pairs.append(("nested_filter", nf))
+    if result_index is None and "result" in rules:
+        result_index = _result_index_from_rules(rules)
+    if result_index is not None:
+        try:
+            ri = max(0, int(result_index))
+        except (TypeError, ValueError):
+            ri = None
+        # 单结果集且无 result 字段的规则不带 result，保持既有 URL 形态；
+        # 多结果集（含 result=0）或显式索引 >0 时保留关联。
+        if ri is not None and (ri > 0 or "result" in rules):
+            pairs.append(("result", str(ri)))
+    if flash:
+        pairs.append(("flash", flash))
+    return "/report?" + urllib.parse.urlencode(pairs)
+
+
+_JSON_HEADERS = {"Content-Type": "application/json; charset=utf-8"}
+
+
+def _preset_json(payload: dict, status: int = 200) -> tuple:
+    # MySQL 行含 datetime（created_at/updated_at），统一转字符串避免 JSON 500
+    return status, json.dumps(payload, ensure_ascii=False, default=str), dict(_JSON_HEADERS)
+
+
+def _report_result_names(conn, report_id: int) -> list:
+    report = db.get_report(conn, report_id) if report_id else None
+    if not report:
+        return []
+    return parse_result_names((report.get("result_names") or "").strip())
+
+
+def _handle_apply_preset(conn, report_id: int, preset_id: int,
+                         page_size: int = None) -> tuple[int, str, dict]:
+    """应用预设：302 到「预设规则整体替换当前规则」的报表 URL。
+
+    这是唯一会改变报表视图/规则的动作；保存/改名/删除均只写预设表。
+    """
+    report = db.get_report(conn, report_id) if report_id and report_id > 0 else None
+    if not report:
+        return 302, ("/report?flash=" + urllib.parse.quote(
+            "错误: 报表不存在")), {}
+    preset = db.get_report_preset(conn, preset_id) if preset_id else None
+    if not preset or int(preset.get("report_id") or 0) != int(report_id):
+        return 302, _report_url_with_rules(
+            report_id, {}, page_size=page_size,
+            flash="错误: 预设不存在或不属于当前报表"), {}
+    try:
+        rules = json.loads(preset.get("rules_json") or "{}")
+    except (json.JSONDecodeError, TypeError, ValueError):
+        rules = None
+    if not isinstance(rules, dict):
+        return 302, _report_url_with_rules(
+            report_id, {}, page_size=page_size,
+            flash="错误: 该预设的规则 JSON 已损坏，无法应用"), {}
+    result_index = _result_index_from_rules(
+        rules, fallback=preset.get("result_index"))
+    return 302, _report_url_with_rules(
+        report_id, rules, result_index=result_index,
+        page=1, page_size=page_size,
+        flash=f"已应用预设：{preset.get('name') or ''}"), {}
+
+
+def _save_preset_record(conn, form_data: dict):
+    """保存预设记录（仅写 report_presets）；返回 (preset_dict, error)。"""
+    report_id = _form_int(form_data, "id")
+    if not report_id or report_id <= 0:
+        return None, "报表不存在"
+    rules = _rules_dict_from_form(form_data)
+    if rules is None:
+        return None, "规则 JSON 格式无效"
+    name = (_qs_val(form_data, "preset_name", "") or "").strip()
+    result_index = _result_index_from_rules(
+        rules, fallback=_form_int(form_data, "result", 0) or 0)
+    rules_json = json.dumps(rules, ensure_ascii=False)
+    try:
+        preset_id = db.add_report_preset(
+            conn, report_id, name, rules_json,
+            result_index=result_index or 0)
+    except ValueError as e:
+        return None, str(e)
+    except Exception as e:  # noqa: BLE001
+        logging.exception("保存报表 %d 预设失败: %s", report_id, e)
+        return None, "保存预设失败，请稍后重试"
+    return {
+        "id": preset_id,
+        "name": name,
+        "rules_json": rules_json,
+        "result_index": result_index or 0,
+    }, None
+
+
+def _handle_save_preset_json(conn, form_data: dict) -> tuple:
+    """异步保存预设：只创建预设记录并返回新行 HTML，不跳转/不改规则。"""
+    report_id = _form_int(form_data, "id")
+    preset, err = _save_preset_record(conn, form_data)
+    if err:
+        return _preset_json({"ok": False, "error": err})
+    result_names = _report_result_names(conn, report_id)
+    result_label = _qs_val(form_data, "result_label", None)
+    num_results = 2 if (result_label or result_names) else 1
+    item_html = build_report_preset_item_html(
+        preset, report_id, result_names=result_names,
+        num_results=num_results,
+        page_size=_form_int(form_data, "page_size"),
+        result_label=result_label)
+    return _preset_json({
+        "ok": True,
+        "message": f"已保存预设：{preset['name']}",
+        "preset": preset,
+        "item_html": item_html,
+    })
+
+
+def _handle_rename_preset_json(conn, form_data: dict) -> tuple:
+    """异步修改预设别名：只更新 name 并返回更新后的行 HTML，不跳转。"""
+    report_id = _form_int(form_data, "id")
+    preset_id = _form_int(form_data, "preset_id")
+    if not report_id or report_id <= 0:
+        return _preset_json({"ok": False, "error": "报表不存在"})
+    preset = db.get_report_preset(conn, preset_id) if preset_id else None
+    if not preset or int(preset.get("report_id") or 0) != int(report_id):
+        return _preset_json(
+            {"ok": False, "error": "预设不存在或不属于当前报表"})
+    new_name = (_qs_val(form_data, "preset_name", "") or "").strip()
+    try:
+        ok = db.rename_report_preset(conn, preset_id, new_name)
+    except ValueError as e:
+        return _preset_json({"ok": False, "error": str(e)})
+    except Exception as e:  # noqa: BLE001
+        logging.exception("修改预设 %s 别名失败: %s", preset_id, e)
+        return _preset_json(
+            {"ok": False, "error": "修改预设别名失败，请稍后重试"})
+    if not ok:
+        return _preset_json({"ok": False, "error": "预设不存在"})
+    updated = db.get_report_preset(conn, preset_id) or dict(
+        preset, name=new_name)
+    result_names = _report_result_names(conn, report_id)
+    num_results = 2 if (result_names
+                        or int(updated.get("result_index") or 0) > 0) else 1
+    item_html = build_report_preset_item_html(
+        updated, report_id, result_names=result_names,
+        num_results=num_results,
+        page_size=_form_int(form_data, "page_size"))
+    return _preset_json({
+        "ok": True,
+        "message": f"已修改预设别名：{new_name}",
+        "preset": updated,
+        "item_html": item_html,
+    })
+
+
+def _handle_delete_selected_presets_json(conn, form_data: dict) -> tuple:
+    """异步批量删除预设：只删除当前报表勾选的预设，不跳转/不刷新。"""
+    report_id = _form_int(form_data, "id")
+    if not report_id or report_id <= 0:
+        return _preset_json({"ok": False, "error": "报表不存在"})
+    ids = []
+    for raw in (form_data.get("preset_ids") or []):
+        try:
+            v = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if v > 0 and v not in ids:
+            ids.append(v)
+    if not ids:
+        return _preset_json({"ok": False, "error": "请先选择要删除的预设"})
+    owned = [p["id"] for p in db.list_report_presets(conn, report_id)
+             if p.get("id") in ids]
+    if not owned:
+        return _preset_json(
+            {"ok": False, "error": "所选预设不存在或不属于当前报表"})
+    try:
+        count = db.delete_report_presets_by_ids(conn, report_id, owned)
+    except Exception as e:  # noqa: BLE001
+        logging.exception("批量删除报表 %d 预设失败: %s", report_id, e)
+        return _preset_json(
+            {"ok": False, "error": "批量删除预设失败，请稍后重试"})
+    if not count:
+        return _preset_json({"ok": False, "error": "预设不存在"})
+    return _preset_json({
+        "ok": True,
+        "message": f"已删除 {count} 个预设",
+        "deleted": owned,
+    })
+
+
+def _handle_delete_preset_json(conn, form_data: dict) -> tuple:
+    """异步删除预设：只删除记录，不跳转/不弹 URL flash。"""
+    report_id = _form_int(form_data, "id")
+    preset_id = _form_int(form_data, "preset_id")
+    if not report_id or report_id <= 0:
+        return _preset_json({"ok": False, "error": "报表不存在"})
+    preset = db.get_report_preset(conn, preset_id) if preset_id else None
+    if not preset or int(preset.get("report_id") or 0) != int(report_id):
+        return _preset_json(
+            {"ok": False, "error": "预设不存在或不属于当前报表"})
+    name = preset.get("name") or ""
+    try:
+        ok = db.delete_report_preset(conn, preset_id)
+    except Exception as e:  # noqa: BLE001
+        logging.exception("删除预设 %s 失败: %s", preset_id, e)
+        return _preset_json(
+            {"ok": False, "error": "删除预设失败，请稍后重试"})
+    if not ok:
+        return _preset_json({"ok": False, "error": "预设不存在"})
+    return _preset_json({
+        "ok": True,
+        "message": f"已删除预设：{name}",
+        "id": preset_id,
+    })
+
+
 _OP_SYMBOLS = {"gt": ">", "lt": "<", "gte": "≥", "lte": "≤"}
 
 
@@ -2249,6 +3127,20 @@ def handle_request(conn, method: str, path: str, query: str,
     解析多字段排序/刷新缓存等参数。
     支持 POST 预览模式（/report/preview），不保存配置，临时查看。
     """
+    norm_path = path.rstrip("/") if path and path != "/" else path
+    # 规则预设的异步写接口：只改预设表并返回 JSON，不跳转/不改当前规则
+    if method == "POST" and norm_path in (
+            "/report/preset/save", "/report/preset/rename",
+            "/report/preset/delete", "/report/preset/delete-batch"):
+        form_data = urllib.parse.parse_qs(form_body or "", keep_blank_values=True)
+        if norm_path.endswith("/save"):
+            return _handle_save_preset_json(conn, form_data)
+        if norm_path.endswith("/rename"):
+            return _handle_rename_preset_json(conn, form_data)
+        if norm_path.endswith("/delete-batch"):
+            return _handle_delete_selected_presets_json(conn, form_data)
+        return _handle_delete_preset_json(conn, form_data)
+
     # 预览模式：不保存配置，临时以表单中的 SQL 在新窗口中查看。
     # 支持无 id（新建/复制表单预览）：POST sql_query + pool_id 构造临时报表配置，
     # allow_write 取表单值（checkbox+hidden 提交顺序为 0,1，取最后一个，与
@@ -2318,8 +3210,20 @@ def handle_request(conn, method: str, path: str, query: str,
     # PH-08 破坏性操作 POST 化：「重建缓存」经 POST 表单触发，GET 不再产生副作用
     if method == "POST" and path == "/report":
         form_data = urllib.parse.parse_qs(form_body or "", keep_blank_values=True)
-        if _qs_val(form_data, "action") == "refresh_cache":
+        action = _qs_val(form_data, "action")
+        if action == "refresh_cache":
             return _handle_refresh_cache(conn, form_data)
+        if action == "save_preset":
+            return _handle_save_preset_json(conn, form_data)
+        if action == "rename_preset":
+            return _handle_rename_preset_json(conn, form_data)
+        if action == "delete_preset":
+            return _handle_delete_preset_json(conn, form_data)
+        if action == "apply_preset":
+            return _handle_apply_preset(
+                conn, _form_int(form_data, "id") or 0,
+                _form_int(form_data, "preset_id") or 0,
+                page_size=_form_int(form_data, "page_size"))
 
     if "id" not in qs or not qs["id"][0]:
         return 200, render_report_selector(conn), {}
@@ -2329,6 +3233,19 @@ def handle_request(conn, method: str, path: str, query: str,
         report_id = int(qs["id"][0])
     except (ValueError, IndexError):
         return 200, render_report_selector(conn), {}
+
+    # 应用规则预设：302 到以预设规则整体替换当前规则的报表 URL
+    if qs.get("apply_preset") and qs["apply_preset"][0]:
+        try:
+            preset_id = int(qs["apply_preset"][0])
+        except (TypeError, ValueError):
+            preset_id = 0
+        ps = None
+        if qs.get("page_size") and qs["page_size"][0]:
+            parsed_ps = app_config.safe_int(qs["page_size"][0], None)
+            if parsed_ps is not None:
+                ps = _clamp_ui_page_size(parsed_ps)
+        return _handle_apply_preset(conn, report_id, preset_id, page_size=ps)
 
     page = 1
     if "page" in qs and qs["page"][0]:

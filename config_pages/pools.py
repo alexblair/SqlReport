@@ -13,11 +13,65 @@ from render import build_pool_form_html, build_pool_section_html, render_page_he
 
 
 def _render_pool_form(pool: dict = None, copy_mode: bool = False, is_edit: bool = None,
-                      prefill_copy_suffix: bool = True, proxies: list = None) -> str:
+                      prefill_copy_suffix: bool = True, proxies: list = None,
+                      quality_cfg: dict = None) -> str:
     """渲染连接池编辑/新增/复制表单"""
     return build_pool_form_html(pool, copy_mode, is_edit=is_edit,
                                 prefill_copy_suffix=prefill_copy_suffix,
-                                proxies=proxies)
+                                proxies=proxies,
+                                quality_cfg=quality_cfg)
+
+
+def _pool_quality_cfg(conn, pool: dict | None) -> dict:
+    defaults = db.get_quality_settings(conn)
+    if pool and "quality_use_default" in pool:
+        try:
+            use_default = int(pool.get("quality_use_default") or 0) == 1
+        except (TypeError, ValueError):
+            use_default = True
+        custom = {}
+        for key, src in (("connect_slow_ms", "quality_connect_slow_ms"),
+                         ("exec_slow_ms", "quality_exec_slow_ms"),
+                         ("probe_timeout_sec", "quality_probe_timeout_sec")):
+            raw = pool.get(src)
+            try:
+                custom[key] = int(raw) if raw not in (None, "") else None
+            except (TypeError, ValueError):
+                custom[key] = None
+        eff = dict(defaults)
+        if not use_default:
+            for k in custom:
+                if custom.get(k):
+                    eff[k] = custom[k]
+        return {"use_default": use_default, "custom": custom,
+                "defaults": defaults, "effective": eff}
+    if pool and pool.get("id"):
+        try:
+            return db.get_pool_quality_config(conn, pool["id"])
+        except Exception:
+            pass
+    return {"use_default": True, "custom": {},
+            "defaults": defaults, "effective": defaults}
+
+
+def _parse_pool_quality(data: dict) -> dict:
+    use_default = str(data.get("quality_use_default", "1")).strip() != "0"
+    if use_default:
+        return {"use_default": True, "connect_slow_ms": None,
+                "exec_slow_ms": None, "probe_timeout_sec": None}
+    vals = {}
+    for key, field, label in (
+            ("connect_slow_ms", "quality_connect_slow_ms", "连接慢阈值"),
+            ("exec_slow_ms", "quality_exec_slow_ms", "运算慢阈值"),
+            ("probe_timeout_sec", "quality_probe_timeout_sec", "硬超时")):
+        try:
+            v = int(str(data.get(field) or "").strip())
+        except (TypeError, ValueError):
+            raise ValueError(f"使用自定义阈值时必须填写{label}")
+        if v < 1:
+            raise ValueError(f"{label}必须大于 0")
+        vals[key] = v
+    return {"use_default": False, **vals}
 
 
 def _render_pool_section(conn) -> str:
@@ -73,7 +127,9 @@ def render_pool_form_page(conn, pool_id: int = None, flash: str = None, copy_mod
     return (render_page_header(title="SqlReport - 配置", active_nav="config-pools", extra_css=config._CONFIG_EXTRA_CSS)
             + flash_html + _render_pool_form(pool, copy_mode, is_edit=is_edit,
                                              prefill_copy_suffix=not echo_pool,
-                                             proxies=proxies) + render_page_footer())
+                                             proxies=proxies,
+                                             quality_cfg=_pool_quality_cfg(conn, pool))
+            + render_page_footer())
 
 
 def _pool_from_form(data: dict, pool_id: int = None) -> dict:
@@ -88,6 +144,10 @@ def _pool_from_form(data: dict, pool_id: int = None) -> dict:
         "database": data.get("database", ""),
         "proxy_enabled": 1 if mysql_proxy.is_proxy_enabled(data) else 0,
         "proxy_id": data.get("proxy_id", ""),
+        "quality_use_default": 1 if str(data.get("quality_use_default", "1")).strip() != "0" else 0,
+        "quality_connect_slow_ms": data.get("quality_connect_slow_ms", ""),
+        "quality_exec_slow_ms": data.get("quality_exec_slow_ms", ""),
+        "quality_probe_timeout_sec": data.get("quality_probe_timeout_sec", ""),
     }
 
 
@@ -204,6 +264,83 @@ def handle_pool_test(conn, form_body: str, session_user=None) -> tuple[int, str]
         return _pool_test_respond(data, f"错误: 连接失败——{friendly}", False, pool_id)
 
 
+def handle_pool_test_latency(conn, form_body: str, session_user=None) -> tuple[int, str]:
+    """检测连接最短耗时（只建立连接、不执行任何查询，不落库）。
+
+    连续建立 3 次全新连接并立即关闭，返回最短/平均耗时，供用户调整
+    连接慢阈值参考。AJAX 返回 JSON，否则 302 回跳表单页。
+    """
+    import time as _time
+    data = config._parse_form_data(form_body)
+    host = (data.get("host") or "").strip()
+    port_raw = (data.get("port") or "").strip()
+    user = (data.get("user") or "").strip()
+    database = (data.get("database") or "").strip()
+    password = data.get("password") or ""
+    pool_id, existing_pool = _load_existing_pool(conn, data)
+    selection, proxy_row, proxy_err = _resolve_pool_proxy(conn, data)
+    if proxy_err:
+        return _pool_test_respond(data, proxy_err, False, pool_id)
+
+    if not password and existing_pool:
+        password = existing_pool.get("password") or ""
+    if not host or not user:
+        return _pool_test_respond(data, "错误: 主机地址和用户名不能为空", False, pool_id)
+    try:
+        port = int(port_raw)
+    except (TypeError, ValueError):
+        return _pool_test_respond(data, "错误: 端口必须是数字", False, pool_id)
+    if port < 1 or port > 65535:
+        return _pool_test_respond(data, "错误: 端口必须是 1-65535 的整数", False, pool_id)
+
+    mysql_cfg = {
+        "host": host, "port": port, "user": user, "password": password,
+        "database": database, "connection_timeout": 3,
+    }
+    samples = []
+    try:
+        if not selection["proxy_enabled"]:
+            import mysql.connector  # noqa: F401
+        proxy_cfg = (mysql_proxy.proxy_config_from_row(proxy_row)
+                     if selection["proxy_enabled"] else None)
+        for _ in range(3):
+            t0 = _time.perf_counter()
+            if selection["proxy_enabled"]:
+                test_conn = mysql_proxy.connect_with_proxy(mysql_cfg, proxy_cfg)
+            else:
+                import mysql.connector
+                test_conn = mysql.connector.connect(**mysql_cfg)
+            elapsed_ms = (_time.perf_counter() - t0) * 1000
+            try:
+                test_conn.close()
+            except Exception:
+                pass
+            samples.append(round(elapsed_ms, 1))
+    except ImportError:
+        return _pool_test_respond(
+            data, "错误: 未安装 MySQL 驱动（mysql-connector-python），无法检测连接耗时",
+            False, pool_id)
+    except Exception as e:
+        logging.warning("连接耗时检测失败 (%s:%s/%s, proxy=%s): %s",
+                        host, port, database, selection["proxy_enabled"], e)
+        friendly, _ = _pool_test_error_hint(e)
+        return _pool_test_respond(data, f"错误: 连接失败——{friendly}", False, pool_id)
+
+    min_ms = min(samples)
+    avg_ms = round(sum(samples) / len(samples), 1)
+    sample_txt = " / ".join(f"{x:.1f}" for x in samples)
+    msg = (f"连接耗时检测成功：最短 {min_ms:.1f} ms（3 次：{sample_txt} ms；"
+           f"仅建立连接、不执行查询）")
+    if (data.get("test_ajax") or "").strip() == "1":
+        return (200, json.dumps({
+            "ok": True, "flash": msg, "min_ms": min_ms,
+            "avg_ms": avg_ms, "samples": samples,
+        }, ensure_ascii=False),
+            {"Content-Type": "application/json; charset=utf-8"})
+    back_url = f"/config/pools/{pool_id}/edit" if pool_id else "/config/pools/add"
+    return 302, f"{back_url}?flash={urllib.parse.quote(msg)}", {}
+
+
 def handle_pool_test_proxy(conn, form_body: str, session_user=None) -> tuple[int, str]:
     """用所选集中代理检测到当前表单 MySQL 主机的隧道（不落库）。"""
     data = config._parse_form_data(form_body)
@@ -243,9 +380,11 @@ def handle_pool_add(conn, form_body: str, session_user=None) -> tuple[int, str]:
         return 200, render_pool_form_page(conn, flash=proxy_err,
                                           pool=_pool_from_form(data))
     try:
+        qcfg = _parse_pool_quality(data)
         pid = db.add_pool(conn, data["name"], data["host"], int(data["port"]),
                           data["user"], data["password"], data["database"],
                           session_user=session_user, **selection)
+        db.update_pool_quality_config(conn, pid, **qcfg)
         return config._save_or_render(
             data, render_pool_form_page, (conn, pid), {},
             success_flash=f"连接池 {data['name']} 已创建 (id={pid})",
@@ -266,10 +405,12 @@ def handle_pool_edit(conn, pool_id: int, form_body: str, session_user=None) -> t
         return 200, render_pool_form_page(conn, pool_id, flash=proxy_err,
                                           pool=_pool_from_form(data, pool_id))
     try:
+        qcfg = _parse_pool_quality(data)
         ok = db.update_pool(conn, pool_id, data["name"], data["host"],
                             int(data["port"]), data["user"], password, data["database"],
                             session_user=session_user, **selection)
         if ok:
+            db.update_pool_quality_config(conn, pool_id, **qcfg)
             return config._save_or_render(
                 data, render_pool_form_page, (conn, pool_id), {},
                 success_flash=f"连接池 {data['name']} 已更新",
@@ -293,9 +434,11 @@ def handle_pool_copy(conn, pool_id: int, form_body: str, session_user=None) -> t
                                           copy_mode=True,
                                           pool=_pool_from_form(data, pool_id))
     try:
+        qcfg = _parse_pool_quality(data)
         pid = db.add_pool(conn, data["name"], data["host"], int(data["port"]),
                           data["user"], data["password"], data["database"],
                           session_user=session_user, **selection)
+        db.update_pool_quality_config(conn, pid, **qcfg)
         return 302, f"/config/pools?flash=连接池 {data['name']} 已创建（复制自 id={pool_id}）"
     except Exception as e:
         return 200, render_pool_form_page(conn, pool_id, flash=f"错误: {e}", copy_mode=True,

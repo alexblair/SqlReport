@@ -87,8 +87,8 @@ class TestRefreshPrefillFlow(BaseReportTest):
         code2, body2, _ = report.handle_request(self.conn, "GET", "/report", "id=1")
         self.assertEqual(code2, 200)
         self.assertIn("测试报表", body2)
-        self.assertIn("<td>1</td>", body2)
-        self.assertIn("<td>2</td>", body2)
+        self.assertIn('<td data-col="id">1</td>', body2)
+        self.assertIn('<td data-col="id">2</td>', body2)
         self.assertEqual(mock_query.call_count, 1, "预填后的请求应命中进程缓存")
 
     @patch("report.db.execute_mysql_query")
@@ -664,7 +664,7 @@ class TestOutOfRangeResultIndex(BaseReportTest):
             pool_override={"host": "h"})
         self.assertEqual(code, 200)
         self.assertIn("测试报表", body)
-        self.assertIn("<td>1</td>", body)
+        self.assertIn('<td data-col="id">1</td>', body)
 
     @patch("report.execute_report")
     def test_empty_result_set_renders_safely(self, mock_exec):
@@ -1054,7 +1054,7 @@ class TestApiSectionDegrade(BaseReportTest):
         code, body, _ = report.handle_request(self.conn, "GET", "/report", "id=1")
         self.assertEqual(code, 200)
         self.assertIn("测试报表", body)
-        self.assertIn("<td>1</td>", body)
+        self.assertIn('<td data-col="id">1</td>', body)
 
 
 class TestFilterInputUX(BaseReportTest):

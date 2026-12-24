@@ -129,6 +129,10 @@ def parse_config_path(path: str) -> dict:
         if path == "/config/pools/test-proxy":
             return {"section": "pools", "action": "test-proxy", "id": None,
                     "report_id": None, "endpoint_id": None}
+        # 连接池「连接耗时检测」：仅建连不查询（不落库）
+        if path == "/config/pools/test-latency":
+            return {"section": "pools", "action": "test-latency", "id": None,
+                    "report_id": None, "endpoint_id": None}
         # 站点标识保存（spec site-branding）
         if path == "/config/site-branding":
             return {"section": "site-branding", "action": "save", "id": None,
@@ -791,6 +795,10 @@ def handle_request(conn, method: str, path: str, query: str,
                 code, body, headers = handle_pool_test_proxy(
                     conn, form_body or "", session_user=session_user)
                 return code, body, headers
+            if route["action"] == "test-latency":
+                code, body, headers = handle_pool_test_latency(
+                    conn, form_body or "", session_user=session_user)
+                return code, body, headers
             if route["action"] == "add":
                 code, result = handle_pool_add(conn, form_body or "", session_user=session_user)
             elif route["action"] == "edit" and route["id"]:
@@ -967,7 +975,9 @@ from config_pages.users import (
 )
 from config_pages.pools import (
     _load_existing_pool,
+    _parse_pool_quality,
     _pool_from_form,
+    _pool_quality_cfg,
     _pool_test_error_hint,
     _pool_test_respond,
     _render_pool_form,
@@ -978,6 +988,7 @@ from config_pages.pools import (
     handle_pool_delete,
     handle_pool_edit,
     handle_pool_test,
+    handle_pool_test_latency,
     handle_pool_test_proxy,
     render_pool_form_page,
     render_pools_page,

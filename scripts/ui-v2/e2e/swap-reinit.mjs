@@ -28,20 +28,40 @@ await sleep(1500);
 await send('Page.navigate', { url: BASE + '/report?id=4' }); await sleep(1300);
 
 const TOOLS = `window.__t = {
-  items: () => [...document.querySelectorAll('#fieldList .field-item')],
-  col: it => it.querySelector('input[name=col_order]').value,
-  order: () => window.__t.items().map(window.__t.col).join(','),
-  setCheck: (name, on) => { const it = window.__t.items().find(x => window.__t.col(x) === name);
-    const cb = it.querySelector('input[type=checkbox]'); cb.checked = on; toggleFieldItem(cb); },
-  openFields: () => openPanel('fieldSettingsPanel'),
+  items: () => [...document.querySelectorAll('#fieldShownWall .field-ws-chip.shown-chip')],
+  col: it => it.getAttribute('data-col'),
+  order: () => _fieldWs.shown.join(','),
+  setCheck: (name, on) => {
+    const visible = _fieldWs.shown.indexOf(name) !== -1;
+    if (on && !visible) {
+      const chip = [...document.querySelectorAll('#fieldHiddenWall .field-ws-chip')]
+        .find(c => c.getAttribute('data-col') === name);
+      if (chip) chip.click(); else { _fieldWs.shown.push(name); fieldEditRenderWorkspace(); }
+    } else if (!on && visible) {
+      _fieldWs.shown = _fieldWs.shown.filter(c => c !== name);
+      fieldEditRenderWorkspace();
+    }
+  },
+  openFields: () => enterFieldEdit(),
   applyFields: () => applyFieldSettings(),
   sortItems: () => [...document.querySelectorAll('#sortList .sort-item')].map(it =>
     it.querySelector('input[name=sort_col]').value + ':' + it.querySelector('input[name=sort_dir]').value).join(','),
   addSort: (c, d) => { document.getElementById('newSortCol').value = c;
     document.getElementById('newSortDir').value = d;
     document.querySelector('button[onclick="addSortItem()"]').click(); },
-  // 用合成拖拽事件把第 i 项拖到第 j 项位置前
-  drag: (container, i, j) => { const items = [...document.querySelectorAll(container + ' > *')];
+  // 表头拖拽：把第 i 列移到第 j 列之前（新交互：排序在表头就地完成）
+  drag: (container, i, j) => {
+    if (container === '#fieldList') {
+      const cur = _fieldWs.shown.slice();
+      const src = cur[i], dst = cur[j]; if (!src || !dst) return 'no-items';
+      cur.splice(i, 1);
+      const ti = cur.indexOf(dst);
+      cur.splice(ti < 0 ? cur.length : ti, 0, src);
+      _fieldWs.shown = cur;
+      fieldEditRenderWorkspace();
+      return 'fired';
+    }
+    const items = [...document.querySelectorAll(container + ' > *')];
     const src = items[i], dst = items[j]; if (!src || !dst) return 'no-items';
     const dt = new DataTransfer();
     const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));

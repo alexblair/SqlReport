@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>确认稿 v3：字段设置独立工作区（不叠层压住表格）</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --surface:#fff; --sunken:#f1f3f7; --line:#e2e8f0; --line-strong:#cbd5e1;
+    --ink1:#0f172a; --ink2:#334155; --ink3:#64748b; --ink4:#94a3b8;
+    --accent:#4f46e5; --accent-soft:#eef2ff; --accent-line:#c7d2fe; --accent-ink:#3730a3;
+    --ok:#166534; --ok-soft:#ecfdf5; --warn:#b45309; --warn-soft:#fffbeb;
+    --r-sm:6px; --sh:0 12px 32px rgba(15,23,42,.16);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink1)}
+  button{font:inherit}
+  .wrap{max-width:1420px;margin:22px auto;padding:0 16px 56px}
+  .banner{background:var(--accent-soft);border:1px solid var(--accent-line);color:#312e81;padding:12px 14px;border-radius:10px;margin-bottom:14px}
+  .banner strong{display:block;margin-bottom:2px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+  h1{font-size:21px;margin:0 0 4px}
+  h2{font-size:15px;margin:0 0 8px}
+  h3{font-size:13px;margin:12px 0 6px;color:var(--ink2)}
+  .muted{color:var(--ink3);font-size:13px}
+  .small{font-size:12px;color:var(--ink3)}
+  .cols2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media (max-width:900px){.cols2{grid-template-columns:1fr}}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px}
+  ul{margin:6px 0 0;padding-left:18px}
+  li{margin:3px 0}
+
+  .devbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+  .devbar .sp{flex:1}
+  .devbtn{border:1px solid var(--line-strong);background:#fff;color:var(--ink2);border-radius:999px;padding:5px 14px;font-size:13px;cursor:pointer}
+  .devbtn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .stage-wrap{display:flex;justify-content:center}
+  .stage{width:100%;max-width:1024px;transition:max-width .2s ease}
+  .stage[data-device="wide"]{max-width:1360px}
+  .stage[data-device="mobile"]{max-width:390px}
+  .device-note{font-size:12px;color:var(--ink3);margin-bottom:8px;text-align:center}
+
+  /* 模拟报表应用框 */
+  .app{position:relative;height:760px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg);box-shadow:var(--sh);display:flex;flex-direction:column;transition:height .2s ease}
+  .app.compact{height:560px}
+  .app-top{height:44px;flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:0 14px;background:#fff;border-bottom:1px solid var(--line);font-size:14px;font-weight:600}
+  .app-top .dot{width:8px;height:8px;border-radius:50%;background:#16a34a;display:inline-block}
+  .app-top .muted{font-weight:400}
+  .app-body{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;padding:14px}
+  .toolbar{flex:0 0 auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .toolbar .grow{flex:1}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 11px;border-radius:var(--r-sm);border:1px solid transparent;background:transparent;color:var(--ink1);font-size:13px;font-weight:500;line-height:1;cursor:pointer;white-space:nowrap}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn-outline{background:#fff;border-color:var(--line-strong);color:var(--ink2)}
+  .btn-outline:hover{border-color:var(--accent-line)}
+  .btn-ghost{color:var(--ink3)}
+  .btn-ghost:hover{color:var(--ink1);background:var(--sunken)}
+  .btn-sm{height:27px;padding:0 9px;font-size:12px}
+  .flash{display:none;flex:0 0 auto;padding:8px 12px;border-radius:8px;background:var(--ok-soft);border:1px solid #bbf7d0;color:var(--ok);font-size:12px}
+  .flash.on{display:block}
+  .table-wrap{flex:1;min-height:0;border:1px solid var(--line);border-radius:10px;background:#fff;overflow:auto;position:relative}
+  table{border-collapse:separate;border-spacing:0;width:100%;font-size:12px;white-space:nowrap}
+  th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left}
+  th{background:#fafbfd;font-weight:600;color:var(--ink2);position:sticky;top:0;z-index:1}
+  th .sarr{color:var(--ink4);margin-left:4px;font-size:10px}
+  tbody tr:hover td{background:#fafbff}
+
+  /* ---------------- v3：独立工作区（覆盖整个应用视口，不压住表格） ---------------- */
+  .field-workspace{
+    position:absolute;inset:0;z-index:20;background:var(--bg-app,#f4f6f9);
+    display:none;flex-direction:column;min-height:0;
+  }
+  .field-workspace.on{display:flex}
+  .ws-head{
+    flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:12px 18px;
+    background:#fff;border-bottom:1px solid var(--line);
+  }
+  .ws-head h3{margin:0;font-size:16px;font-weight:600;color:var(--ink1)}
+  .ws-head .ws-sub{font-size:12px;color:var(--ink3);flex:1;min-width:0}
+  .ws-tools{
+    flex:0 0 auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+    padding:9px 18px;background:#fff;border-bottom:1px solid var(--line);
+  }
+  .ws-search{display:flex;align-items:center;gap:6px;border:1px solid var(--line-strong);border-radius:var(--r-sm);padding:0 8px;height:32px;background:#fff;min-width:240px;flex:0 1 320px}
+  .ws-search:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+  .ws-search svg{width:14px;height:14px;color:var(--ink4);flex:0 0 14px}
+  .ws-search input{border:0;outline:0;background:transparent;font:inherit;font-size:13px;flex:1;min-width:0}
+  .ws-search .clear{border:0;background:transparent;color:var(--ink4);cursor:pointer;font-size:14px;padding:2px 4px;display:none}
+  .ws-search.has-val .clear{display:block}
+  .ws-stat{font-size:12px;color:var(--ink3);flex:1;min-width:120px}
+  /* 内容区：flex 子项内部滚动；底栏在文档流里，永远不会盖住内容 */
+  .ws-scroll{flex:1;min-height:0;overflow-y:auto;padding:14px 18px 18px;display:flex;flex-direction:column;gap:14px}
+  .ws-zone{background:#fff;border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;min-height:92px;flex:0 0 auto}
+  .ws-zone-head{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);background:#f8fafc;border-radius:10px 10px 0 0;flex-wrap:wrap}
+  .ws-zone-head h4{margin:0;font-size:13px;font-weight:600;color:var(--ink2);display:flex;align-items:center;gap:6px}
+  .ws-count{display:inline-block;min-width:20px;text-align:center;padding:0 6px;border-radius:999px;background:var(--accent-soft);color:var(--accent-ink);font-size:11px;font-weight:600}
+  .ws-zone-head .hint{font-size:11px;color:var(--ink4);flex:1;text-align:right;min-width:140px}
+  .ws-zone-head .linkbtn{border:0;background:transparent;color:var(--ink3);font-size:12px;cursor:pointer;padding:3px 6px;border-radius:4px}
+  .ws-zone-head .linkbtn:hover{color:var(--ink1);background:var(--sunken)}
+  .ws-zone-head .linkbtn:disabled{opacity:.4;cursor:not-allowed}
+  .ws-wall{
+    display:flex;flex-wrap:wrap;align-content:flex-start;gap:7px;padding:10px 12px;min-height:64px;
+    position:relative;
+  }
+  .ws-wall.drop-hide{background:#fff1f2;box-shadow:inset 0 0 0 2px #fecdd3;border-radius:0 0 10px 10px}
+  .ws-wall.drop-show{background:var(--accent-soft);box-shadow:inset 0 0 0 2px var(--accent-line);border-radius:0 0 10px 10px}
+  .ws-chip{
+    display:flex;align-items:center;gap:5px;min-height:32px;max-width:100%;padding:3px 5px;
+    border:1px solid var(--line);border-radius:var(--r-sm);background:#fff;font-size:12px;
+    user-select:none;position:relative;min-width:0;
+    transition:border-color .12s,background .12s,opacity .12s;
+  }
+  .ws-chip:hover{border-color:var(--accent-line);background:#fbfbff}
+  .ws-chip.shown-chip{flex:0 1 240px;min-width:210px;max-width:280px;align-items:flex-start;padding:5px 6px}
+  .ws-chip .handle{color:var(--ink4);font-size:11px;line-height:1;cursor:grab;flex:0 0 auto;padding-top:3px}
+  .ws-chip .idx{flex:0 0 auto;min-width:20px;height:18px;display:inline-grid;place-items:center;border-radius:999px;background:var(--accent-soft);color:var(--accent-ink);font-size:10px;font-weight:600;padding:0 4px;margin-top:1px}
+  .ws-chip .meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .ws-chip .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink1);padding:0 2px;line-height:1.35}
+  .ws-chip .sample{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink3);font-size:11px;line-height:1.35;padding:0 2px}
+  .ws-chip.hidden-chip .name{max-width:145px}
+  .ws-chip .ops{display:flex;align-items:center;gap:1px;flex:0 0 auto}
+  .ws-chip .ibtn{width:21px;height:21px;display:inline-grid;place-items:center;border:1px solid transparent;border-radius:4px;background:transparent;color:var(--ink3);cursor:pointer;font-size:9px;line-height:1;padding:0}
+  .ws-chip .ibtn:hover{background:var(--sunken);color:var(--ink1);border-color:var(--line)}
+  .ws-chip .ibtn:disabled{opacity:.25;cursor:not-allowed}
+  .ws-chip .ibtn.danger:hover{background:#fff1f2;color:#be123c;border-color:#fecdd3}
+  .ws-chip.hidden-chip{cursor:pointer}
+  .ws-chip.hidden-chip .name{color:var(--ink2)}
+  .ws-chip .plus{flex:0 0 auto;width:20px;height:20px;display:inline-grid;place-items:center;border:1px solid var(--accent-line);border-radius:4px;background:var(--accent-soft);color:var(--accent-ink);font-size:11px;font-weight:600}
+  .ws-chip.hit{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 2px var(--accent-line)}
+  .ws-chip.dragging{opacity:.4}
+  .ws-chip.drop-before::before,.ws-chip.drop-after::after{content:"";position:absolute;top:3px;bottom:3px;width:3px;background:var(--accent);border-radius:2px}
+  .ws-chip.drop-before::before{left:-5px}
+  .ws-chip.drop-after::after{right:-5px}
+  .ws-empty{width:100%;padding:14px 8px;text-align:center;font-size:12px;color:var(--ink4)}
+  .ws-foot{
+    flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:10px 18px;
+    background:#fff;border-top:1px solid var(--line);box-shadow:0 -1px 0 var(--line-soft);
+  }
+  .ws-foot .summary{font-size:12px;color:var(--ink3);flex:1;min-width:0}
+  .ws-foot .dirty{display:none;font-size:11px;color:var(--warn);background:var(--warn-soft);border:1px solid #fde68a;border-radius:999px;padding:1px 8px}
+  .ws-foot .dirty.on{display:inline-block}
+  .ws-foot .acts{display:flex;gap:6px;flex:0 0 auto}
+
+  /* 移动端：工作区仍全屏独占；chip 墙转为紧凑，底栏换行不遮挡内容 */
+  .stage[data-device="mobile"] .ws-head{padding:10px 12px}
+  .stage[data-device="mobile"] .ws-head h3{font-size:15px}
+  .stage[data-device="mobile"] .ws-sub{font-size:11px}
+  .stage[data-device="mobile"] .ws-tools{padding:8px 12px;gap:6px}
+  .stage[data-device="mobile"] .ws-search{flex:1 1 100%;min-width:0}
+  .stage[data-device="mobile"] .ws-stat{display:none}
+  .stage[data-device="mobile"] .ws-tools .btn{flex:1 1 auto;height:30px;padding:0 8px;font-size:12px}
+  .stage[data-device="mobile"] .ws-scroll{padding:10px 12px 14px;gap:10px}
+  .stage[data-device="mobile"] .ws-zone-head{padding:8px 10px}
+  .stage[data-device="mobile"] .ws-zone-head .hint{display:none}
+  .stage[data-device="mobile"] .ws-wall{padding:8px}
+  .stage[data-device="mobile"] #shownWall{flex-direction:column;flex-wrap:nowrap}
+  .stage[data-device="mobile"] .ws-chip.shown-chip{flex:0 0 auto;width:100%;max-width:none;min-width:0}
+  .stage[data-device="mobile"] #hiddenWall{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .stage[data-device="mobile"] #hiddenWall .ws-chip{width:100%}
+  .stage[data-device="mobile"] .ws-chip.hidden-chip .name{max-width:none}
+  .stage[data-device="mobile"] .ws-foot{flex-wrap:wrap;padding:8px 12px;row-gap:6px}
+  .stage[data-device="mobile"] .ws-foot .summary{flex-basis:100%}
+  .stage[data-device="mobile"] .ws-foot .acts{margin-left:auto}
+  .stage[data-device="mobile"] .app-body{padding:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="banner">
+    <strong>确认稿 v3 · 字段设置独立工作区（不再把浮层压在表格上）</strong>
+    本页仅为可交互确认稿，<b>尚未改动生产代码</b>。点「字段设置」后整个内容区切换为独立工作区：表头选择与排序在独占视图内完成，表格与控件不再同屏叠层，任何视口高度下都不会被压住或挤没。
+  </div>
+
+  <div class="card">
+    <h1>为什么 v2 会失败，v3 怎么从结构上解决</h1>
+    <div class="cols2">
+      <div>
+        <h3>v2 的根因（不是滚动条被挡这么简单）</h3>
+        <ul class="small">
+          <li>底层是<b>实时表格</b>，上面又叠一个 <code>fixed</code> 底部 Dock：两者共享同一块视口高度，<b>必然互相挤压</b>。</li>
+          <li>视口越矮、未显示字段越多，Dock 越高，表格就被压得越矮，甚至只剩表头或完全不可见。</li>
+          <li>靠 JS 计算 <code>max-height</code> 只是把冲突往后推，不能消除冲突。</li>
+        </ul>
+      </div>
+      <div>
+        <h3>v3：编辑态切换视图，而非叠层</h3>
+        <ul class="small">
+          <li>点「字段设置」→ 内容区<b>整体切换</b>为「字段编排工作区」（独占视口），表格暂不显示，也不需要在编辑时看它。</li>
+          <li>工作区是标准 <code>flex-column</code>：头部 + 工具栏 + <b>可滚动内容区</b> + 底栏。底栏与内容区是兄弟节点，<b>永远不会重叠</b>。</li>
+          <li>内容区里两个字段墙都用 <code>flex-wrap</code> 多列铺开：大屏每行 7~9 个字段，35 个字段只需 4~5 行，无需上下滚长清单。</li>
+          <li>已显示区每张卡片显示<b>序号 + 列名 + 第一行数据</b>，便于确认选对字段；可直接拖动排序，或点 <code>◀ ▶</code> 微调；未显示区整块点击加入末尾，也可拖到已显示区任意位置插入。</li>
+          <li>移动端字段墙改为单列卡片 + 两列未显示网格，各分区不收缩重叠，只有中间内容区滚动。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="devbar">
+      <span class="small">预览宽度：</span>
+      <button type="button" class="devbtn" data-dev="pc" aria-pressed="true">PC（1024）</button>
+      <button type="button" class="devbtn" data-dev="wide" aria-pressed="false">大屏（宽）</button>
+      <button type="button" class="devbtn" data-dev="mobile" aria-pressed="false">移动端（390）</button>
+      <span class="sp"></span>
+      <span class="small">预览高度：</span>
+      <button type="button" class="devbtn" data-h="760" aria-pressed="true">标准</button>
+      <button type="button" class="devbtn" data-h="560" aria-pressed="false">紧凑（560）</button>
+    </div>
+    <div class="device-note" id="devNote">工作区独占整个应用视口；内容多时只有中间内容区滚动，底栏始终在文档流中可见且不遮挡。</div>
+
+    <div class="stage-wrap">
+      <div class="stage" id="stage" data-device="pc">
+        <div class="app" id="app">
+          <div class="app-top">
+            <span>完整的订单详情_全量_基座表</span>
+            <span class="dot"></span><span class="muted" style="font-size:12px">缓存快照</span>
+          </div>
+          <div class="app-body">
+            <div class="flash" id="flash">字段设置已应用</div>
+            <div class="toolbar">
+              <span class="small">共 8749 行，88 页</span>
+              <span class="grow"></span>
+              <button type="button" class="btn btn-outline btn-sm" id="openWsBtn" onclick="openWs()">⚙ 字段设置</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="flashMsg('确认稿：排序设置不在本次范围')">☰ 排序设置</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="flashMsg('确认稿：高级筛选不在本次范围')">高级筛选</button>
+            </div>
+            <div class="table-wrap" id="tableWrap">
+              <table id="mockTable">
+                <thead><tr id="theadRow"></tr></thead>
+                <tbody id="tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <section class="field-workspace" id="fieldWorkspace" role="dialog" aria-modal="true" aria-label="字段设置">
+            <header class="ws-head">
+              <h3>字段设置</h3>
+              <span class="ws-sub" id="wsSub">共 35 列 · 已显示 12 列</span>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="cancelWs()">收起</button>
+            </header>
+            <div class="ws-tools">
+              <div class="ws-search" id="wsSearchWrap">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14" stroke-linecap="round"/></svg>
+                <input id="wsSearch" type="text" placeholder="搜索字段名称…" autocomplete="off" oninput="renderWs()">
+                <button type="button" class="clear" title="清空搜索" onclick="clearWsSearch()">×</button>
+              </div>
+              <span class="ws-stat" id="wsStat"></span>
+              <button type="button" class="btn btn-outline btn-sm" id="wsHideAll" onclick="hideAllWs()">全部隐藏</button>
+              <button type="button" class="btn btn-outline btn-sm" id="wsShowAll" onclick="showAllWs()">全部显示</button>
+              <button type="button" class="btn btn-ghost btn-sm" title="恢复全部列与默认顺序" onclick="resetWs()">恢复默认</button>
+            </div>
+            <div class="ws-scroll" id="wsScroll">
+              <section class="ws-zone">
+                <div class="ws-zone-head">
+                  <h4>已显示列（按此顺序输出）<span class="ws-count" id="shownCount">12</span></h4>
+                  <span class="hint">拖动排序，或点 ◀ ▶ 微调；点 × 隐藏；整块可拖到下方未显示区</span>
+                </div>
+                <div class="ws-wall" id="shownWall" data-zone="shown"></div>
+              </section>
+              <section class="ws-zone">
+                <div class="ws-zone-head">
+                  <h4>未显示字段<span class="ws-count" id="hiddenCount">23</span></h4>
+                  <span class="hint">点击整块加入末尾，或拖到上方已显示区任意位置插入</span>
+                </div>
+                <div class="ws-wall" id="hiddenWall" data-zone="hidden"></div>
+              </section>
+            </div>
+            <footer class="ws-foot">
+              <span class="summary" id="wsSummary">已显示 12 / 共 35 列</span>
+              <span class="dirty" id="wsDirty">有未应用修改</span>
+              <div class="acts">
+                <button type="button" class="btn btn-outline btn-sm" onclick="cancelWs()">取消</button>
+                <button type="button" class="btn btn-primary btn-sm" id="wsApply" onclick="applyWs()">应用</button>
+              </div>
+            </footer>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>落地说明（确认后实施）</h2>
+    <div class="cols2">
+      <div>
+        <h3>生产实现要点</h3>
+        <ul class="small">
+          <li><code>render.py::build_field_settings_panel_html</code> 输出独立工作区 DOM；不需要把隐藏列渲染进表格 DOM，也不需要 <code>data-col</code> 实时改表。</li>
+          <li><code>report.py::_FOOTER_GLUE</code> 只维护「草稿顺序 + 搜索过滤 + 两墙渲染」；应用仍走 <code>buildReportUrl({cols})</code>，取消直接关闭工作区，不触碰当前表格 DOM。</li>
+          <li>可删掉上一版为实时预览加的表格内联 <code>maxHeight</code> 适配、隐藏列全量渲染与表头就地编辑逻辑，代码更简单、更稳定。</li>
+          <li>两端意图一致（硬性 #25）：PC/大屏/移动端都是同一工作区语义；移动端只是宽度变窄、字段墙自动换行更密。</li>
+        </ul>
+      </div>
+      <div>
+        <h3>验收场景</h3>
+        <ul class="small">
+          <li>任意视口高度（测试 760 / 560 / 更矮）下：头部工具条、中间字段墙、底部操作栏都不重叠，内容多时只有中间区滚动。</li>
+          <li>35 列宽表：全部显示/全部隐藏/点击加入/拖拽排序/跨区隐藏/搜索/恢复默认/取消/应用，换页后再次进入均正常。</li>
+          <li>应用后 URL 带 <code>cols</code>，筛选/排序/嵌套条件参数保留；取消后表格与 URL 均不变。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+var ALL_COLS = [
+  '单位','项目部','订单编号','订单物资款','维护费','材料名称','材料单位','中标数量','活动房屋','钢筋',
+  '变压器','围挡','空调器','mch_no','卖家项目状态','卖家为历史项目','user_id','买家类型','买家项目或公司名称',
+  '订单建立时间','处置溢价率','中标物资货款','动态物资款（基于出库）','订单流程状态','材料品类','新旧程度',
+  '材料品牌','材料规格型号','材料备注','product_id','出库数量','原值','处置底价单价','计划销售单价','计划成交总价'
+];
+var FIRST_ROW = {
+  '单位':'浙江三建-浙南公司','项目部':'江东街道毛店区块','订单编号':'JP41519169761369840513600',
+  '订单物资款':'118,000.00','维护费':'2,300.00','材料名称':'活动房屋','材料单位':'个',
+  '中标数量':'4','活动房屋':'4 套','钢筋':'3.1 吨','变压器':'1 台','围挡':'120 米','空调器':'6 台',
+  'mch_no':'MCH-2026-0182','卖家项目状态':'执行中','卖家为历史项目':'是','user_id':'10086',
+  '买家类型':'施工单位','买家项目或公司名称':'华东建工集团','订单建立时间':'2026-11-02 09:12:00',
+  '处置溢价率':'3.2%','中标物资货款':'128,400.00','动态物资款（基于出库）':'112,300.00',
+  '订单流程状态':'已审批','材料品类':'围护材料','新旧程度':'全新','材料品牌':'中建钢构',
+  '材料规格型号':'YC-2400','材料备注':'—','product_id':'P-7781','出库数量':'4',
+  '原值':'120,000.00','处置底价单价':'29,500.00','计划销售单价':'31,000.00','计划成交总价':'124,000.00'
+};
+var DEFAULT_SHOWN = ['单位','项目部','订单编号','订单物资款','维护费','材料名称','材料单位','中标数量','活动房屋','钢筋','变压器','围挡'];
+var INITIAL_SHOWN = DEFAULT_SHOWN.slice();
+var appliedShown = INITIAL_SHOWN.slice();
+var draftShown = appliedShown.slice();
+var wsActive = false;
+var wsDrag = null;
+var wsJustDragged = false;
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+
+function renderTable(){
+  var head = $('theadRow'), body = $('tbody');
+  head.innerHTML = appliedShown.map(function(c){
+    return '<th>' + esc(c) + '<span class="sarr">▲▼</span></th>';
+  }).join('');
+  var rows = ['浙江三建-浙南公司','浙江一建-第一工程公司','浙江交建-第一工程公司','—'];
+  var bodyHtml = '';
+  for (var r = 0; r < 4; r++){
+    bodyHtml += '<tr>' + appliedShown.map(function(c, i){
+      var v = c === '订单编号' ? 'JP41519169761369840513600' : (c === '单位' || c === '材料单位' ? rows[r] : (i % 3 === 0 ? rows[r] : '示例值'));
+      return '<td>' + esc(v) + '</td>';
+    }).join('') + '</tr>';
+  }
+  body.innerHTML = bodyHtml;
+}
+
+function hiddenCols(){
+  return ALL_COLS.filter(function(c){ return draftShown.indexOf(c) === -1; });
+}
+function wsDirty(){
+  return draftShown.join('\u0001') !== appliedShown.join('\u0001');
+}
+function wsMatches(q){
+  return function(c){ return !q || c.toLowerCase().indexOf(q) !== -1; };
+}
+function renderWs(){
+  if (!wsActive) return;
+  var q = ($('wsSearch').value || '').trim().toLowerCase();
+  $('wsSearchWrap').classList.toggle('has-val', !!q);
+  var hidden = hiddenCols();
+  var shownList = draftShown.filter(wsMatches(q));
+  var hiddenList = hidden.filter(wsMatches(q));
+  $('shownCount').textContent = draftShown.length;
+  $('hiddenCount').textContent = hidden.length;
+  $('wsSub').textContent = '共 ' + ALL_COLS.length + ' 列 · 已显示 ' + draftShown.length + ' 列';
+  $('wsSummary').textContent = '已显示 ' + draftShown.length + ' / 共 ' + ALL_COLS.length + ' 列';
+  $('wsDirty').classList.toggle('on', wsDirty());
+  $('wsApply').disabled = draftShown.length === 0;
+  $('wsHideAll').disabled = draftShown.length === 0;
+  $('wsShowAll').disabled = hidden.length === 0;
+  $('wsStat').textContent = q
+    ? ('匹配：已显示 ' + shownList.length + ' · 未显示 ' + hiddenList.length)
+    : (draftShown.length === 0 ? '至少要保留一列' : '拖动排序即时生效，点应用后写回表格列顺序');
+
+  /* 已显示墙 */
+  var h = '';
+  if (!draftShown.length){
+    h = '<div class="ws-empty">暂无显示列：从下方未显示字段中点击或拖入</div>';
+  } else if (!shownList.length){
+    h = '<div class="ws-empty">已显示列中无匹配「' + esc(q) + '」</div>';
+  } else {
+    shownList.forEach(function(c){
+      var idx = draftShown.indexOf(c);
+      var leftDis = idx === 0 ? ' disabled' : '';
+      var rightDis = idx === draftShown.length - 1 ? ' disabled' : '';
+      var sample = FIRST_ROW[c] || '—';
+      h += '<div class="ws-chip shown-chip' + (q ? ' hit' : '') + '" draggable="true" tabindex="0" data-col="' + esc(c) + '" data-zone="shown">'
+        + '<span class="handle" title="拖动排序">⠿</span>'
+        + '<span class="idx">' + (idx + 1) + '</span>'
+        + '<span class="meta"><span class="name" title="' + esc(c) + '">' + esc(c) + '</span>'
+        + '<span class="sample" title="首行数据：' + esc(sample) + '">首行：' + esc(sample) + '</span></span>'
+        + '<span class="ops">'
+        + '<button type="button" class="ibtn" title="左移" aria-label="左移 ' + esc(c) + '"' + leftDis + ' onclick="moveWs(event,\'' + escAttr(c) + '\',-1)">◀</button>'
+        + '<button type="button" class="ibtn" title="右移" aria-label="右移 ' + esc(c) + '"' + rightDis + ' onclick="moveWs(event,\'' + escAttr(c) + '\',1)">▶</button>'
+        + '<button type="button" class="ibtn danger" title="隐藏该列" aria-label="隐藏 ' + esc(c) + '" onclick="hideWs(event,\'' + escAttr(c) + '\')">×</button>'
+        + '</span></div>';
+    });
+  }
+  $('shownWall').innerHTML = h;
+
+  /* 未显示墙 */
+  var hh = '';
+  if (!hidden.length){
+    hh = '<div class="ws-empty">全部字段都已显示</div>';
+  } else if (!hiddenList.length){
+    hh = '<div class="ws-empty">未显示字段中无匹配「' + esc(q) + '」</div>';
+  } else {
+    hiddenList.forEach(function(c){
+      hh += '<div class="ws-chip hidden-chip' + (q ? ' hit' : '') + '" draggable="true" tabindex="0" data-col="' + esc(c) + '" data-zone="hidden" '
+        + 'title="点击加入末尾，或拖到上方指定位置" onclick="hiddenClick(event,\'' + escAttr(c) + '\')">'
+        + '<span class="handle" title="拖到上方指定位置">⠿</span>'
+        + '<span class="name">' + esc(c) + '</span>'
+        + '<span class="plus">＋</span></div>';
+    });
+  }
+  $('hiddenWall').innerHTML = hh;
+}
+function escAttr(s){ return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
+
+function clearWsSearch(){ $('wsSearch').value = ''; renderWs(); $('wsSearch').focus(); }
+function hideWs(ev, col){ if (ev) ev.stopPropagation(); draftShown = draftShown.filter(function(c){ return c !== col; }); renderWs(); }
+function showWs(col){ if (draftShown.indexOf(col) === -1) draftShown.push(col); renderWs(); }
+function hiddenClick(ev, col){ if (wsJustDragged) return; showWs(col); }
+function moveWs(ev, col, dir){
+  if (ev) ev.stopPropagation();
+  var i = draftShown.indexOf(col), j = i + dir;
+  if (i < 0 || j < 0 || j >= draftShown.length) return;
+  var t = draftShown[i]; draftShown[i] = draftShown[j]; draftShown[j] = t;
+  renderWs();
+  var chip = document.querySelector('#shownWall .ws-chip[data-col="' + cssEsc(col) + '"]');
+  if (chip && chip.scrollIntoView) { try { chip.scrollIntoView({block:'nearest',inline:'nearest'}); } catch(e){} }
+}
+function cssEsc(s){ return (window.CSS && CSS.escape) ? CSS.escape(s) : String(s).replace(/"/g, '\\"'); }
+function hideAllWs(){ draftShown = []; renderWs(); var s=$('wsSearch'); if(s) s.focus(); }
+function showAllWs(){ hiddenCols().forEach(function(c){ draftShown.push(c); }); renderWs(); }
+function resetWs(){ draftShown = ALL_COLS.slice(); $('wsSearch').value = ''; renderWs(); }
+
+function openWs(){
+  wsActive = true;
+  draftShown = appliedShown.slice();
+  $('wsSearch').value = '';
+  $('fieldWorkspace').classList.add('on');
+  renderWs();
+  setTimeout(function(){ try{ $('wsSearch').focus(); }catch(e){} }, 80);
+}
+function cancelWs(){
+  if (!wsActive) return;
+  wsActive = false;
+  $('fieldWorkspace').classList.remove('on');
+  draftShown = appliedShown.slice();
+  clearDropMarks();
+  wsDrag = null;
+}
+function applyWs(){
+  if (!draftShown.length) return;
+  appliedShown = draftShown.slice();
+  renderTable();
+  wsActive = false;
+  $('fieldWorkspace').classList.remove('on');
+  flashMsg('字段设置已应用：显示 ' + appliedShown.length + ' 列（筛选 / 排序参数保留）');
+}
+
+/* ============ 拖拽：已显示排序、跨区插入/隐藏 ============ */
+function clearDropMarks(){
+  document.querySelectorAll('.ws-chip.drop-before,.ws-chip.drop-after').forEach(function(el){
+    el.classList.remove('drop-before'); el.classList.remove('drop-after');
+  });
+  $('shownWall').classList.remove('drop-show');
+  $('hiddenWall').classList.remove('drop-hide');
+}
+function bindWall(id){
+  var wall = $(id);
+  wall.addEventListener('dragstart', function(e){
+    var chip = e.target.closest('.ws-chip');
+    if (!chip) return;
+    wsDrag = { col: chip.getAttribute('data-col'), from: chip.getAttribute('data-zone') };
+    wsJustDragged = true;
+    chip.classList.add('dragging');
+    try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', wsDrag.col); } catch(err){}
+  });
+  wall.addEventListener('dragend', function(e){
+    var chip = e.target.closest('.ws-chip');
+    if (chip) chip.classList.remove('dragging');
+    clearDropMarks();
+    wsDrag = null;
+    setTimeout(function(){ wsJustDragged = false; }, 0);
+  });
+}
+bindWall('shownWall');
+bindWall('hiddenWall');
+
+function onShownDragOver(e){
+  if (!wsDrag) return;
+  e.preventDefault();
+  clearDropMarks();
+  var chip = e.target.closest('.ws-chip');
+  if (chip && chip.getAttribute('data-zone') === 'shown'){
+    if (chip.getAttribute('data-col') === wsDrag.col) return;
+    var r = chip.getBoundingClientRect();
+    if (e.clientX < r.left + r.width / 2) chip.classList.add('drop-before');
+    else chip.classList.add('drop-after');
+  } else {
+    $('shownWall').classList.add('drop-show');
+  }
+}
+function onShownDrop(e){
+  if (!wsDrag) return;
+  e.preventDefault();
+  var col = wsDrag.col;
+  var chip = e.target.closest('.ws-chip');
+  if (chip && chip.getAttribute('data-zone') === 'shown'){
+    var target = chip.getAttribute('data-col');
+    if (target === col){ clearDropMarks(); wsDrag = null; wsJustDragged = false; return; }
+    var r = chip.getBoundingClientRect();
+    var before = e.clientX < r.left + r.width / 2;
+    draftShown = draftShown.filter(function(c){ return c !== col; });
+    var ti = draftShown.indexOf(target);
+    if (ti < 0) ti = draftShown.length;
+    else if (!before) ti = ti + 1;
+    draftShown.splice(ti, 0, col);
+  } else {
+    if (draftShown.indexOf(col) === -1) draftShown.push(col);
+    else if (wsDrag.from === 'shown') { draftShown = draftShown.filter(function(c){ return c !== col; }); draftShown.push(col); }
+  }
+  clearDropMarks(); wsDrag = null; wsJustDragged = false;
+  renderWs();
+}
+function onHiddenDragOver(e){
+  if (!wsDrag) return;
+  e.preventDefault();
+  clearDropMarks();
+  if (wsDrag.from === 'shown') $('hiddenWall').classList.add('drop-hide');
+}
+function onHiddenDrop(e){
+  if (!wsDrag) return;
+  e.preventDefault();
+  if (wsDrag.from === 'shown'){
+    var col = wsDrag.col;
+    draftShown = draftShown.filter(function(c){ return c !== col; });
+  }
+  clearDropMarks(); wsDrag = null; wsJustDragged = false;
+  renderWs();
+}
+$('shownWall').addEventListener('dragover', onShownDragOver);
+$('shownWall').addEventListener('drop', onShownDrop);
+$('hiddenWall').addEventListener('dragover', onHiddenDragOver);
+$('hiddenWall').addEventListener('drop', onHiddenDrop);
+
+/* 键盘：聚焦已显示 chip 后 Alt+←/→ 微调；ESC 关闭工作区 */
+$('shownWall').addEventListener('keydown', function(e){
+  if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+  var chip = e.target.closest('.ws-chip');
+  if (!chip) return;
+  e.preventDefault();
+  var col = chip.getAttribute('data-col');
+  moveWs(null, col, e.key === 'ArrowLeft' ? -1 : 1);
+  var next = document.querySelector('#shownWall .ws-chip[data-col="' + cssEsc(col) + '"]');
+  if (next) next.focus();
+});
+document.addEventListener('keydown', function(e){
+  if (e.key === 'Escape' && wsActive){ e.preventDefault(); cancelWs(); }
+});
+
+/* ============ 设备 / 高度 / 提示 ============ */
+var DEV_NOTES = {
+  pc: '工作区独占整个应用视口；内容多时只有中间内容区滚动，底栏始终在文档流中可见且不遮挡。',
+  wide: '大屏：字段墙每行可放 7~9 个字段，35 列约 4~5 行全部可见，不需要滚动长清单。',
+  mobile: '移动端：工作区同样独占视口；字段墙自动换行更密，底栏换行仍在文档流内，不压住内容。'
+};
+document.querySelectorAll('[data-dev]').forEach(function(b){
+  b.addEventListener('click', function(){
+    document.querySelectorAll('[data-dev]').forEach(function(x){ x.setAttribute('aria-pressed', 'false'); });
+    b.setAttribute('aria-pressed', 'true');
+    var d = b.getAttribute('data-dev');
+    $('stage').setAttribute('data-device', d);
+    $('devNote').textContent = DEV_NOTES[d];
+  });
+});
+document.querySelectorAll('[data-h]').forEach(function(b){
+  b.addEventListener('click', function(){
+    document.querySelectorAll('[data-h]').forEach(function(x){ x.setAttribute('aria-pressed', 'false'); });
+    b.setAttribute('aria-pressed', 'true');
+    var h = parseInt(b.getAttribute('data-h'), 10);
+    $('app').style.height = h + 'px';
+    $('devNote').textContent = (h <= 560 ? '紧凑高度（' + h + '）：内容超出时仅中间区滚动，底栏与头部仍各占一行、不重叠。' : DEV_NOTES[$('stage').getAttribute('data-device')]);
+  });
+});
+var flashTimer = null;
+function flashMsg(msg){
+  var el = $('flash'); el.textContent = msg; el.classList.add('on');
+  if (flashTimer) clearTimeout(flashTimer);
+  flashTimer = setTimeout(function(){ el.classList.remove('on'); }, 2600);
+}
+
+appliedShown = INITIAL_SHOWN.slice();
+renderTable();
+renderWs();
+</script>
+</body>
+</html>

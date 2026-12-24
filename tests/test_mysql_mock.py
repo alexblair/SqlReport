@@ -1592,6 +1592,8 @@ class TestMySQLReportCRUD(_MySQLCRUDTestBase):
                   "SELECT id FROM (SELECT s.id AS id FROM report_schedules s "
                   "LEFT JOIN schedule_reports sr ON sr.schedule_id=s.id "
                   "WHERE sr.schedule_id IS NULL) AS _orphan_schedules)", ()),
+             call("DELETE FROM report_presets WHERE report_id=%s", (1,)),
+             call("DELETE FROM quality_rule_reports WHERE report_id=%s", (1,)),
              call("DELETE FROM report_configs WHERE id=%s", (1,))]
         )
         # 2 次 commit：delete_api_endpoints_by_report 端点清理自带 1 次

@@ -50,7 +50,7 @@
 | 测试范围递进 + 分段全量防超时 + 禁反复全量 | mastered | 改测试流程 |
 | 同一问题失败 2 次停手、根因优先再改（硬性 #12） | mastered | 调试卡住时 |
 | UI 先可交互 HTML 确认、严格按确认稿（硬性 #17） | mastered | 设计稿/UI 优化 |
-| 嵌套筛选「值怎么写」三层帮助：入口显隐（字段/为空不渲染）、L1 过滤 + 预览、L2 搜索、`data-fill` 锚点 `nfHelpTarget` | mastered | 改 filter_help / 嵌套构建器 / 帮助样式时；预览 JS 与 `resolve_expression` 必须同步 |
+| 嵌套筛选三层值帮助：入口显隐、L1 过滤+预览、L2 搜索、`nfHelpTarget` | mastered | 改 filter_help / 嵌套构建器 / 帮助样式时；预览 JS 与 `resolve_expression` 同步 |
 | 空规则/无配置时【应用嵌套筛选】= 无操作（根分组空不报错、不提交）；仅「有内容但子分组空」拦截 | mastered | 改 nfValidate / applyNestedFilter 时；E2E `nested-empty-apply-check.mjs` |
 | 条件切换的值控件形态由 DOM 重建负责（JSON 同步 ≠ 重绘；`nfSetOp` 恒 `nfRender()`） | mastered | 改嵌套筛选操作符/值类型时；真 V8 探针 RED→GREEN + 回退反证（2026-12-09 BUG） |
 | BUG 先第一性原理 + 根因自证：分层 → 可观测预测 → 最小探针 RED→GREEN（硬性 #24） | mastered | 现象「改了没变化」/只改变手感时 |
@@ -64,13 +64,15 @@
 | `filter_rows` 单趟化反而更慢 | mastered | 想优化 filter 时 |
 | 测试进程会连生产 Redis（无隔离时） | mastered | 写涉及缓存的测试时 |
 | 断言「隔离是否生效」的测试不能自己 import tests | mastered | 写环境守卫类测试时 |
-| 写判定分工：`sql_contains_write` vs `sql_has_persistent_write` | mastered | 动 allow_write / skip_cache_read / 静态护栏时；两函数对 WITH 共用 `_with_statement_has_write`（写动词集不含 SET + 紧跟 `(` 即函数调用），对纯读 CTE 必须同结论（报表 17 误判教训） |
+| 写判定分工：`sql_contains_write` vs `sql_has_persistent_write` | mastered | 动 allow_write / skip_cache_read / 静态护栏时；两函数对 WITH 共用 `_with_statement_has_write`，对纯读 CTE 同结论 |
 | 执行失败错误引导：`_ERROR_GUIDES` → `error_guide` → `render_sql_error_section` | practiced | 新增报错/改报错页时；三段式（发生什么/可能原因/如何解决）+【编辑】入口；数字键主文案取 `_DB_ERRNO_HINTS` 防漂移 |
 | 静态护栏是**并集**（权限判定 + 持久写判定） | practiced | 改静态分支条件时 |
 | `INTO OUTFILE`/`INTO DUMPFILE` 属持久写 | mastered | 改写判定关键词时 |
 | 端到端压测噪声约 ±6%，收益须用隔离 A/B | practiced | 做性能对比时 |
-| 全量测试治理：慢用例治因 → 后台起跑 → 预算红线 | practiced | 新增慢用例/改全量时机时；数据见 `docs/compose/reports/test-fullrun-perf-20261020.md`（363s→42.5s）|
-| Markdown 渲染：`render_markdown` 占位符转义 + 列表边界归一 + sanitize 未闭合标签恢复 | mastered | 改备注/描述渲染时；`<id>` 曾毒化 sanitize 跳过栈；列表项/顶格正文缺空行会被 lazy continuation 粘连 |
+| 全量测试治理：慢用例治因 → 后台起跑 → 预算红线 | practiced | 新增慢用例时；数据见 `docs/compose/reports/test-fullrun-perf-20261020.md` |
+| 报表规则预设（`report_presets`，`result_index` 子表格关联） | mastered | 规则页签/预设 CRUD；应用走 302 重建 URL |
+| Markdown 渲染：`render_markdown` 转义/列表边界/sanitize 未闭合恢复 | mastered | 改备注/描述渲染时；`<id>` 毒化栈、列表项粘连 |
+| 质量检测：逐子表/语句计时、含写报表整份排除、执行时记录、结果文件存 `quality-results/` | mastered | 改 quality_check/store/page 或池阈值、调度 task_type 时 |
 
 ## 复习队列
 
@@ -90,7 +92,7 @@ kb=<repo>/docs/compose/knowledge/   # 仓库根相对；主目录可变，勿写
 index=codegraph ok（计数与版本以 docs/compose/knowledge/README.md 为准）
 sources=code+AGENTS+README+explore agents
 gaps=none blocking
-last_sync=2026-12-15（静态缓存文件超期扫描：调度器 300s 独立节拍删超期公开端点文件，NGINX 静态优先落空回源后由首次访问按 miss 重建；`resolve_generation_file` 统一判定口径；spec/plan 同日入库；更早流水见 `docs/compose/reports/`）
+last_sync=2026-12-24（报表质量检测：多子表/语句计时、写报表排除与执行时记录、动态阈值+连接池覆盖、调度 task_type=quality、结果 JSON 文件存储；spec/plan 同日入库）
 ```
 
 > 变更史归档在 `docs/compose/reports/` 与各 spec；本文件只保留当前状态。

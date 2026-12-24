@@ -401,7 +401,8 @@ def _connect_mysql_config() -> _MySQLConnection:
 # ---------------------------------------------------------------------------
 
 
-def _new_raw_connection(pool_config: dict, read_timeout: int | None = None):
+def _new_raw_connection(pool_config: dict, read_timeout: int | None = None,
+                        connection_timeout: int | None = None):
     """按连接池配置建立一个**真实**的 MySQL 连接（不经池）。"""
     import mysql.connector
 
@@ -411,7 +412,7 @@ def _new_raw_connection(pool_config: dict, read_timeout: int | None = None):
         "user": pool_config["user"],
         "password": pool_config["password"],
         "database": pool_config["database"],
-        "connection_timeout": 10,
+        "connection_timeout": int(connection_timeout or 10),
         "charset": "utf8mb4",
     }
     if read_timeout is not None:
@@ -426,6 +427,14 @@ def _new_raw_connection(pool_config: dict, read_timeout: int | None = None):
         # 启用代理时必须使用可替换底层 socket 的纯 Python 连接实现
         return mysql_proxy.connect_with_proxy(config, pool_config)
     return mysql.connector.connect(**config)
+
+
+def create_fresh_mysql_connection(pool_config: dict,
+                                  read_timeout: int | None = None,
+                                  connection_timeout: int | None = None):
+    """建立一个**全新、不复用连接池**的真实 MySQL 连接（质量检测专用）。"""
+    return _new_raw_connection(pool_config, read_timeout=read_timeout,
+                               connection_timeout=connection_timeout)
 
 
 # ---------------------------------------------------------------------------
@@ -903,6 +912,52 @@ def _skip_ws_and_comments(statement: str, i: int) -> int:
     return n
 
 
+def classify_sql_statement(statement: str) -> str:
+    """逐条 SQL 分类：read / session / write。
+
+    - read：首关键词在读取白名单且无 INTO OUTFILE/DUMPFILE；
+    - session：仅会话级语句（SET @用户变量、CREATE/DROP TEMPORARY TABLE），
+      无持久副作用；
+    - write：其余（DML/DDL/CALL/INTO OUTFILE 等，从严）。
+    空语句/纯注释返回 "empty"。
+    """
+    statement = (statement or "").strip()
+    if not statement:
+        return "empty"
+    keywords = list(_iter_sql_keywords_with_pos(statement))
+    if not keywords:
+        return "empty"
+    if _has_into_file_write(kw for kw, _ in keywords):
+        return "write"
+    first, first_end = keywords[0]
+    if first in _READ_STATEMENT_KEYWORDS:
+        return "read"
+    if first in ("CREATE", "DROP") \
+            and len(keywords) > 1 and keywords[1][0] == "TEMPORARY":
+        return "session"
+    if first == "SET":
+        k = _skip_ws_and_comments(statement, first_end)
+        is_user_variable = (k + 1 < len(statement)
+                            and statement[k] == "@"
+                            and statement[k + 1] != "@"
+                            and not statement[k + 1].isspace())
+        if is_user_variable and not any(
+                kw in _SET_NON_USER_SCOPE_KEYWORDS for kw, _ in keywords):
+            return "session"
+    if first == "WITH":
+        if not _with_statement_has_write(statement, keywords):
+            return "read"
+    return "write"
+
+
+def sql_has_write_statement(sql) -> bool:
+    """是否存在任一 write 语句（用于质量检测写报表判定）。"""
+    if not sql or not sql.strip():
+        return False
+    return any(classify_sql_statement(stmt) == "write"
+               for stmt in _split_sql_statements(sql))
+
+
 def sql_has_persistent_write(sql) -> bool:
     """检测 SQL 是否包含**产生持久副作用**的写语句（缓存读门槛专用）。
 
@@ -971,7 +1026,8 @@ def sql_has_persistent_write(sql) -> bool:
 
 
 def execute_mysql_query(conn, sql: str, params: tuple = (),
-                        transactional: bool = False) -> list[dict]:
+                        transactional: bool = False,
+                        stats: list = None) -> list[dict]:
     """
     在 MySQL 连接上执行 SQL 查询。支持多段 SQL（用 ; 分隔）。
 
@@ -985,7 +1041,12 @@ def execute_mysql_query(conn, sql: str, params: tuple = (),
 
     返回 list[dict]，每项包含 {"columns": list[str], "rows": list[tuple]}。
     若整个 SQL 中没有任何结果集返回，抛出 RuntimeError。
+    stats 非 None 时走逐语句计时执行（供质量检测/执行时记录使用）。
     """
+    if stats is not None:
+        return execute_mysql_query_timed(
+            conn, sql, params=params, transactional=transactional,
+            commit_on_success=True, stats=stats)
     if transactional:
         if hasattr(conn, 'begin'):
             conn.begin()
@@ -1007,6 +1068,89 @@ def execute_mysql_query(conn, sql: str, params: tuple = (),
             raise RuntimeError("查询未返回任何结果集（SQL 中缺少 SELECT 语句）")
         if transactional:
             conn.commit()
+    except Exception:
+        if transactional:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+        raise
+    finally:
+        cur.close()
+    return results
+
+
+def execute_mysql_query_timed(conn, sql: str, params: tuple = (),
+                              transactional: bool = False,
+                              commit_on_success: bool = True,
+                              stats: list = None) -> list[dict]:
+    """与 execute_mysql_query 同语义，但逐语句计时并把明细写入 stats。
+
+    每条语句向 stats 追加：
+    {seq, statement_kind, sql_preview, exec_ms, status, result_index,
+     columns, result_rows, error_code, error_message}
+    失败时记录出错语句的耗时/错误后回滚并重新抛出原异常。
+    """
+    import time as _time
+    if stats is None:
+        stats = []
+    if transactional:
+        if hasattr(conn, 'begin'):
+            conn.begin()
+        else:
+            conn.start_transaction()
+    cur = conn.cursor()
+    results: list[dict] = []
+    seq = 0
+    try:
+        for statement in _split_sql_statements(sql):
+            stmt = statement.strip()
+            if not stmt:
+                continue
+            seq += 1
+            kind = classify_sql_statement(stmt)
+            meta = {
+                "seq": seq,
+                "statement_kind": kind,
+                "sql_preview": stmt[:200],
+                "exec_ms": 0.0,
+                "status": "ok",
+                "result_index": None,
+                "columns": [],
+                "result_rows": None,
+                "error_code": None,
+                "error_message": None,
+            }
+            stats.append(meta)
+            t0 = _time.perf_counter()
+            try:
+                cur.execute(stmt, params)
+                if cur.description is not None:
+                    columns = [desc[0] for desc in cur.description]
+                    rows = cur.fetchall()
+                    meta["result_index"] = len(results)
+                    meta["columns"] = columns
+                    meta["result_rows"] = len(rows)
+                    results.append({"columns": columns, "rows": rows})
+            except Exception as e:
+                meta["exec_ms"] = round((_time.perf_counter() - t0) * 1000, 1)
+                meta["status"] = "error"
+                meta["error_code"] = getattr(e, "errno", None)
+                meta["error_message"] = str(e)
+                if transactional:
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+                raise
+            meta["exec_ms"] = round((_time.perf_counter() - t0) * 1000, 1)
+        if not results:
+            raise RuntimeError("查询未返回任何结果集（SQL 中缺少 SELECT 语句）")
+        if transactional:
+            if commit_on_success:
+                conn.commit()
+            else:
+                conn.rollback()
     except Exception:
         if transactional:
             try:

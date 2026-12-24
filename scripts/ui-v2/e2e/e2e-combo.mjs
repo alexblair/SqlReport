@@ -30,14 +30,21 @@ await ev(`document.querySelector('input[name=username]').value='admin';document.
 await sleep(1500);
 
 const TOOLS = `window.__t = {
-  item: (name) => [...document.querySelectorAll('#fieldList .field-item')]
-      .find(it => it.querySelector('input[name="col_order"]').value === name),
-  check: (name, on) => { const it = window.__t.item(name); const cb = it.querySelector('input[type=checkbox]');
-      cb.checked = on; toggleFieldItem(cb); },
-  up: (name) => { const it = window.__t.item(name); it.querySelector('.field-up').click(); },
-  openFields: () => openPanel('fieldSettingsPanel'),
+  check: (name, on) => {
+    const visible = _fieldWs.shown.indexOf(name) !== -1;
+    if (on && !visible) {
+      const chip = [...document.querySelectorAll('#fieldHiddenWall .field-ws-chip')]
+        .find(c => c.getAttribute('data-col') === name);
+      if (chip) chip.click(); else { _fieldWs.shown.push(name); fieldEditRenderWorkspace(); }
+    } else if (!on && visible) {
+      _fieldWs.shown = _fieldWs.shown.filter(c => c !== name);
+      fieldEditRenderWorkspace();
+    }
+  },
+  up: (name) => { _wsMove(name, -1); },
+  openFields: () => enterFieldEdit(),
   applyFields: () => applyFieldSettings(),
-  order: () => [...document.querySelectorAll('#fieldList input[name="col_order"]')].map(i => i.value),
+  order: () => _fieldWs.shown.join(','),
 };`;
 const ensureTools = async () => { await ev(TOOLS); };
 

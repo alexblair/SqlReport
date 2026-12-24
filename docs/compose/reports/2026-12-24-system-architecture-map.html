@@ -218,12 +218,12 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
        无 React / 无构建链。<b>共用组件</b>指跨模块被 2 个以上页面处理器调用的构件；<b>私有组件</b>指只在单一页面装配函数内产出的构件。
        本图仅分析，未改动任何代码。</p>
     <div class="kpis">
-      <div class="kpi"><b>19</b><span>HTTP 路由 / 端点</span></div>
-      <div class="kpi"><b>20</b><span>页面与端点（含 /api、/export）</span></div>
+      <div class="kpi"><b>20</b><span>HTTP 路由 / 端点</span></div>
+      <div class="kpi"><b>21</b><span>页面与端点（含 /api、/export）</span></div>
       <div class="kpi"><b>22</b><span>共用构件（矩阵行）</span></div>
-      <div class="kpi"><b>10</b><span>数据表</span></div>
+      <div class="kpi"><b>11</b><span>数据表</span></div>
       <div class="kpi"><b>3</b><span>缓存层（L1 进程 / L2 Redis / L3 MySQL）</span></div>
-      <div class="kpi"><b>~28.4k</b><span>Python 行（业务模块合计）</span></div>
+      <div class="kpi"><b>~30.0k</b><span>Python 行（业务模块合计）</span></div>
     </div>
   </div>
 
@@ -316,14 +316,14 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
           <div class="box"><b>config.render_overview:271</b><small>配置概览</small></div>
           <div class="box"><b>config_pages/*</b><small>pools/proxies/users/reports/api_endpoints/scheduler/categories/branding</small></div>
           <div class="box"><b>render_audit_page:4128</b><small>审计</small></div>
-          <div class="box svc"><b>render.py 共享组件库</b><small>5774 行 · 22 个跨页构件</small></div>
-          <div class="box css"><b>ui_assets.py</b><small>2142 行 · _COMMON_CSS + 24 个 JS</small></div>
+          <div class="box svc"><b>render.py 共享组件库</b><small>6129 行 · 22 个跨页构件</small></div>
+          <div class="box css"><b>ui_assets.py</b><small>2271 行 · _COMMON_CSS + 24 个 JS</small></div>
         </div>
       </div>
       <div class="arrowdown">▼</div>
 
       <div class="layer">
-        <div class="lbl"><b>L4 领域服务层</b><span>report · query_executor · result_transform · export · api_handler · scheduler</span></div>
+        <div class="lbl"><b>L4 领域服务层</b><span>report · query_executor · result_transform · export · api_handler · scheduler · quality_check</span></div>
         <div class="body">
           <div class="box svc"><b>execute_report:1103</b><small>写护栏 / 全量护栏 / 三层缓存编排</small></div>
           <div class="box svc"><b>result_transform.transform_rows:637</b><small>筛选 · 排序 · 选列 · 分页</small></div>
@@ -331,7 +331,8 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
           <div class="box svc"><b>sql_contains_write:800</b><small>PH-05 写判定</small></div>
           <div class="box svc"><b>export.handle_export:387</b><small>CSV/JSON/ZIP · 公式注入防护</small></div>
           <div class="box svc"><b>api_handler._execute_api_query:397</b><small>模板 · 规则 · 覆盖参数</small></div>
-          <div class="box svc"><b>ReportScheduler:264</b><small>定时线程 · 排除规则 · 保活</small></div>
+          <div class="box svc"><b>ReportScheduler:264</b><small>定时线程 · 排除规则 · 保活 · 质量检测任务</small></div>
+          <div class="box svc"><b>quality_check / quality_store</b><small>逐子表计时 · 写报表排除 · JSON 结果文件</small></div>
           <div class="box svc"><b>redis_cache / static_cache</b><small>快照键 · 版本 · 静态文件</small></div>
           <div class="box svc"><b>auth.py / audit_db.py</b><small>PBKDF2 · 限流 · 审计四类</small></div>
         </div>
@@ -339,14 +340,15 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
       <div class="arrowdown">▼</div>
 
       <div class="layer">
-        <div class="lbl"><b>L5 数据与外部系统</b><span>config_db.py 2944 行 · 双引擎</span></div>
+        <div class="lbl"><b>L5 数据与外部系统</b><span>config_db.py 3193 行 · 双引擎</span></div>
         <div class="body">
-          <div class="box data"><b>配置库（SQLite / MySQL）</b><small>users · connection_pools · proxies · report_configs · report_categories · api_endpoints · api_keys · report_schedules · schedule_reports · sessions</small></div>
+          <div class="box data"><b>配置库（SQLite / MySQL）</b><small>users · connection_pools · proxies · report_configs · report_presets · quality_settings · quality_rules · quality_rule_reports · report_categories · api_endpoints · api_keys · report_schedules · schedule_reports · sessions</small></div>
+          <div class="box data"><b>quality-results/（JSON 文件）</b><small>runs/&lt;日期&gt;/&lt;run_id&gt; · runtime/&lt;日期&gt; · 原子写入 · 按天清理</small></div>
           <div class="box data"><b>审计库 audit.db</b><small>audit_logs · type ∈ {operation, web_access, api, scheduler}</small></div>
           <div class="box data"><b>业务 MySQL</b><small>经 connection_pools 取连接 · 只读/可写由 allow_write 决定</small></div>
           <div class="box data"><b>Redis</b><small>报表结果快照 · 版本键 · 分布式锁 · 保活</small></div>
           <div class="box data"><b>静态缓存目录</b><small>{permissions_root}/api/*.json · 版本化写入</small></div>
-          <div class="box data"><b>static/vendor/</b><small>mermaid@11.16.1 + 41 个 self@&lt;hash8&gt; 资产目录</small></div>
+          <div class="box data"><b>static/vendor/</b><small>mermaid@11.16.1 + 46 个 self@&lt;hash8&gt; 资产目录</small></div>
         </div>
       </div>
     </div>
@@ -521,7 +523,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
               <span class="chip private">build_result_selector_html</span>
               <span class="chip private">build_field_settings_panel_html</span>
               <span class="chip private">build_sort_settings_panel_html</span>
-              <span class="chip private">rules_panel · build_current_rules_section_html</span>
+              <span class="chip private">rules_panel · build_current_rules_section_html + build_report_presets_card_html（保存/应用/改名/删除；多结果集 result 关联）</span>
               <span class="chip private">api_panel · build_api_urls_section_html</span>
               <span class="chip private">debug_panel · build_debug_section_html</span>
               <span class="chip private">memo_panel · build_memo_section_html</span>
@@ -535,7 +537,8 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
             <ol class="flow">
               <li>query 解析：<code>page</code> / <code>page_size</code>(<code>_clamp_ui_page_size:279</code>) / <code>parse_sorts:284</code> / <code>parse_filters:183</code> / <code>parse_nested_filter:240</code> / <code>cols</code> 延迟解析</li>
               <li><code>execute_report:1103</code>（详见 F3 链路）→ <code>ReportResult:1027</code></li>
-              <li>渲染五页签：数据 / 规则 / 接口 / 调试 / 备注（<code>gotoTab</code> 切 <code>display</code>，Mermaid 在可见时才绘制）</li>
+              <li>渲染五页签：数据 / 规则（含规则预设保存·应用·改名·删除）/ 接口 / 调试 / 备注（<code>gotoTab</code> 切 <code>display</code>，Mermaid 在可见时才绘制）</li>
+              <li>规则预设应用：<code>GET /report?id=N&amp;apply_preset=ID</code> → 302 <code>_report_url_with_rules</code>（规则 JSON 整体替换 + <code>result</code> 切子表格）；保存/改名/删除/批量删除走 <code>/report/preset/*</code> 异步 JSON，仅改预设、不跳转/不刷新/不改规则</li>
               <li>页头「刷新数据」= POST <code>/report</code> <code>action=refresh_cache</code>，携带 6 个隐藏域，GET 无副作用</li>
             </ol>
           </div>
@@ -968,6 +971,41 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
               <li>再 <code>start_scheduler_from_config</code> 热加载调度线程</li>
               <li><code>run</code> → <code>trigger_manual:750</code>；<code>toggle</code> → 全局 <code>scheduler.enable</code></li>
               <li>执行结果不进本页，统一去 <code>/audit</code> 看 <code>type=scheduler</code></li>
+            </ol>
+          </div>
+        </div>
+      </article>
+
+      <!-- quality -->
+      <article class="page" id="p-quality">
+        <div class="page-h">
+          <span class="route">/quality*</span>
+          <span class="tag">质量检测 · 运行记录 / 规则 / 设置 / 执行时检测</span>
+          <span class="flags"><i class="flag on">auth</i><i class="flag on">db</i></span>
+        </div>
+        <div class="page-body">
+          <div class="page-sub">server.py 独立路由 → quality_page.py handle_request / render_quality_page</div>
+          <div class="grp g-shared"><h5><i class="dot" style="background:var(--shared)"></i>共用 · 跨页面复用的服务端构件<span class="gcount">3</span></h5>
+            <div class="chips">
+              <span class="chip shared">render_page_header</span>
+              <span class="chip shared">render_page_footer</span>
+              <span class="chip shared">build_flash_html</span>
+            </div>
+          </div>
+          <div class="grp g-private"><h5><i class="dot" style="background:var(--private)"></i>私有 · 仅本页装配函数产出<span class="gcount">4</span></h5>
+            <div class="chips">
+              <span class="chip private">render_quality_page</span>
+              <span class="chip private">render_run_detail_page</span>
+              <span class="chip private">render_rule_form_page</span>
+              <span class="chip private">_render_statements_table</span>
+            </div>
+          </div>
+          <div class="grp"><h5><i class="dot" style="background:#8b91a4"></i>dataflow · 数据流向（非构件，4 步）</h5>
+            <ol class="flow">
+              <li>手动/规则/调度 → <code>quality_check.submit_run</code> 新连接逐语句计时 → <code>quality_store</code> 写 JSON</li>
+              <li>含写入语句报表整份排除（不连接不执行），单报表按钮禁用</li>
+              <li>写报表在 <code>execute_report</code> 用户真实执行时自动记录 <code>runtime/</code></li>
+              <li>阈值来自全局默认或连接池覆盖；清理按 <code>retention_days</code> 删除过期日期目录</li>
             </ol>
           </div>
         </div>
@@ -1454,11 +1492,11 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
         <tbody>
           <tr><td><code>server.py</code></td><td>1160</td><td>auth · config · report · export · api_handler · api_probe · audit_page · render</td><td>入口</td><td>HTTP 接入 / 路由 / 登录页 / 探针 / 审计钩子</td></tr>
           <tr><td><code>api_probe.py</code></td><td>382</td><td>config_db · json</td><td>server</td><td>免登录独立探针页：自包含 HTML + 启用接口清单注入 + 浏览器端串行探测</td></tr>
-          <tr><td><code>render.py</code></td><td>5774</td><td>ui_assets · app_config · config_db（只读徽标）· filter_help</td><td>report · config · config_pages/* · export · audit_page · server</td><td>共享组件库 + 设计系统</td></tr>
-          <tr><td><code>ui_assets.py</code></td><td>2142</td><td>无</td><td>render</td><td>CSS 令牌 + 交互 JS 常量</td></tr>
+          <tr><td><code>render.py</code></td><td>6129</td><td>ui_assets · app_config · config_db（只读徽标）· filter_help</td><td>report · config · config_pages/* · export · audit_page · server</td><td>共享组件库 + 设计系统</td></tr>
+          <tr><td><code>ui_assets.py</code></td><td>2271</td><td>无</td><td>render</td><td>CSS 令牌 + 交互 JS 常量</td></tr>
           <tr><td><code>filter_help.py</code></td><td>748</td><td>html</td><td>render</td><td>筛选/嵌套「值怎么写」帮助文案单一来源 + 帮助交互 JS</td></tr>
           <tr><td><code>markdown_render.py</code></td><td>429</td><td>html · markdown · re</td><td>config · config_pages/reports · render · report</td><td>备注/描述 Markdown 渲染与净化</td></tr>
-          <tr><td><code>report.py</code></td><td>2372</td><td>render · query_executor · result_transform · redis_cache · static_cache · config_db</td><td>server · export · api_handler · scheduler</td><td>报表查询与页面装配</td></tr>
+          <tr><td><code>report.py</code></td><td>3238</td><td>render · query_executor · result_transform · redis_cache · static_cache · config_db</td><td>server · export · api_handler · scheduler</td><td>报表查询与页面装配（含规则预设异步写接口）</td></tr>
           <tr><td><code>config.py</code></td><td>1057</td><td>config_pages/* · render · config_db · scheduler · redis_cache</td><td>server</td><td>配置域路由与概览页</td></tr>
           <tr><td><code>config_pages/*</code></td><td>~2900</td><td>render · config · config_db · auth · mysql_proxy</td><td>config</td><td>8 个页面装配薄层</td></tr>
           <tr><td><code>mysql_proxy.py</code></td><td>505</td><td>socket · base64 · hashlib · struct · ipaddress</td><td>query_executor · config_db · config_pages/pools · config_pages/proxies</td><td>HTTP / SOCKS5 代理隧道与代理检测</td></tr>
@@ -1466,7 +1504,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
           <tr><td><code>export.py</code></td><td>806</td><td>report · render · app_config · re</td><td>server</td><td>CSV / JSON / ZIP 导出 + 剪贴板出口（TSV / 原文）</td></tr>
           <tr><td><code>result_transform.py</code></td><td>920</td><td>无（纯函数）</td><td>report · api_handler · export</td><td>筛选 / 排序 / 选列 / 分页</td></tr>
           <tr><td><code>query_executor.py</code></td><td>1021</td><td>config_db · mysql_proxy</td><td>report · config_pages/pools</td><td>MySQL 连接池 / 超时 / 写语句判定</td></tr>
-          <tr><td><code>config_db.py</code></td><td>2944</td><td>app_config · mysql_proxy</td><td>几乎全部模块</td><td>配置库双引擎（SQLite / MySQL）</td></tr>
+          <tr><td><code>config_db.py</code></td><td>3193</td><td>app_config · mysql_proxy</td><td>几乎全部模块</td><td>配置库双引擎（SQLite / MySQL，含 report_presets）</td></tr>
           <tr><td><code>redis_cache.py</code></td><td>515</td><td>app_config</td><td>report · api_handler · config · scheduler</td><td>L2 快照 / 版本键 / 分布式锁 / 保活</td></tr>
           <tr><td><code>static_cache.py</code></td><td>306</td><td>app_config</td><td>api_handler</td><td>API 静态文件读写与版本化</td></tr>
           <tr><td><code>scheduler.py</code></td><td>843</td><td>report · config_db · audit_db · static_cache</td><td>config_pages/scheduler · server</td><td>定时执行线程 + 排除规则</td></tr>
@@ -1598,6 +1636,13 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "pattern": "^/config($|/)",
 "method": "*",
 "handler": "_handle_config",
+"auth": true,
+"db": true
+},
+{
+"pattern": "^/quality($|/)",
+"method": "*",
+"handler": "_handle_quality",
 "auth": true,
 "db": true
 },
@@ -1778,7 +1823,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 ]
 },
 "config": {
-"lines": 1057,
+"lines": 1059,
 "imports": [
 "api_handler",
 "app_config",
@@ -1816,7 +1861,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 ]
 },
 "config_db": {
-"lines": 2944,
+"lines": 3703,
 "imports": [
 "app_config",
 "json",
@@ -1835,12 +1880,14 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "config_pages.branding",
 "config_pages.reports",
 "db",
+"quality_check",
+"quality_page",
 "report",
 "scheduler"
 ]
 },
 "db": {
-"lines": 52,
+"lines": 62,
 "imports": [
 "audit_db",
 "config_db",
@@ -1858,6 +1905,8 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "config_pages.scheduler",
 "config_pages.users",
 "export",
+"quality_check",
+"quality_page",
 "report",
 "scheduler",
 "server"
@@ -1968,8 +2017,55 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "config"
 ]
 },
+"quality_check": {
+"lines": 526,
+"imports": [
+"collections",
+"config_db",
+"db",
+"logging",
+"quality_store",
+"query_executor",
+"threading",
+"time"
+],
+"imported_by": [
+"quality_page"
+]
+},
+"quality_page": {
+"lines": 533,
+"imports": [
+"config_db",
+"db",
+"quality_check",
+"quality_store",
+"re",
+"render",
+"urllib"
+],
+"imported_by": []
+},
+"quality_store": {
+"lines": 269,
+"imports": [
+"datetime as _dt",
+"glob",
+"json",
+"logging",
+"os",
+"random",
+"string",
+"threading",
+"time"
+],
+"imported_by": [
+"quality_check",
+"quality_page"
+]
+},
 "query_executor": {
-"lines": 1021,
+"lines": 1165,
 "imports": [
 "mysql_proxy",
 "threading"
@@ -1980,6 +2076,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "config_pages.reports",
 "db",
 "export",
+"quality_check",
 "report"
 ]
 },
@@ -2005,7 +2102,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 ]
 },
 "render": {
-"lines": 5774,
+"lines": 6232,
 "imports": [
 "app_config",
 "branding",
@@ -2037,12 +2134,13 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "config_pages.scheduler",
 "config_pages.users",
 "export",
+"quality_page",
 "report",
 "server"
 ]
 },
 "report": {
-"lines": 2372,
+"lines": 3287,
 "imports": [
 "app_config",
 "config_db",
@@ -2087,7 +2185,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 ]
 },
 "scheduler": {
-"lines": 843,
+"lines": 855,
 "imports": [
 "api_handler",
 "concurrent",
@@ -2109,7 +2207,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 ]
 },
 "server": {
-"lines": 1160,
+"lines": 1183,
 "imports": [
 "api_handler",
 "api_probe",
@@ -2165,7 +2263,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 ]
 },
 "ui_assets": {
-"lines": 2142,
+"lines": 2271,
 "imports": [],
 "imported_by": [
 "render"
@@ -2220,7 +2318,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "imported_by": []
 },
 "config_pages.pools": {
-"lines": 314,
+"lines": 380,
 "imports": [
 "config",
 "db",
@@ -2261,7 +2359,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "imported_by": []
 },
 "config_pages.scheduler": {
-"lines": 253,
+"lines": 289,
 "imports": [
 "app_config",
 "config",
@@ -2296,9 +2394,10 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "config_pages/reports.py",
 "config_pages/scheduler.py",
 "config_pages/users.py",
+"quality_page.py",
 "report.py"
 ],
-"count": 9
+"count": 10
 },
 {
 "fn": "render_page_footer",
@@ -2311,9 +2410,10 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "config_pages/reports.py",
 "config_pages/scheduler.py",
 "config_pages/users.py",
+"quality_page.py",
 "report.py"
 ],
-"count": 9
+"count": 10
 },
 {
 "fn": "render_page_header",
@@ -2326,9 +2426,10 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "config_pages/reports.py",
 "config_pages/scheduler.py",
 "config_pages/users.py",
+"quality_page.py",
 "report.py"
 ],
-"count": 9
+"count": 10
 },
 {
 "fn": "build_api_endpoint_preview_help_html",
@@ -2345,6 +2446,14 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "config_pages/reports.py"
 ],
 "count": 2
+},
+{
+"fn": "format_cell",
+"sites": [
+"export.py",
+"report.py"
+],
+"count": 2
 }
 ],
 "tables": [
@@ -2352,8 +2461,12 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "api_keys",
 "connection_pools",
 "proxies",
+"quality_rule_reports",
+"quality_rules",
+"quality_settings",
 "report_categories",
 "report_configs",
+"report_presets",
 "report_schedules",
 "schedule_reports",
 "sessions",
@@ -2404,16 +2517,19 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "self@4fe2ea2a",
 "self@5358d3ed",
 "self@5ef03934",
+"self@6219fcf1",
 "self@637e80b7",
 "self@642953c5",
 "self@6815e96a",
 "self@6cdc75af",
 "self@72429792",
 "self@79010b20",
+"self@7b2c296c",
 "self@7f5af05a",
 "self@7fdac87f",
 "self@81e8fe89",
 "self@895d171f",
+"self@8beabfca",
 "self@8e0c877a",
 "self@8e6de0c7",
 "self@8fdec733",
@@ -2425,6 +2541,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "self@a281e35a",
 "self@b4f25631",
 "self@b5404df3",
+"self@b69a6705",
 "self@bf325e7b",
 "self@c73d6b73",
 "self@cfbcadee",
@@ -2436,6 +2553,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "self@ec7620c9",
 "self@f2ce7172",
 "self@f480dcaf",
+"self@f69f591f",
 "self@f7bcdcb2"
 ]
 }

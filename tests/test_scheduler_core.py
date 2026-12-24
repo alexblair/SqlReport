@@ -78,6 +78,16 @@ def _set_up_db():
             max_rows INTEGER NOT NULL DEFAULT 100000,
             keepalive_enabled INTEGER NOT NULL DEFAULT 0,
             keepalive_ahead_seconds INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS report_presets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            report_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            rules_json TEXT NOT NULL,
+            result_index INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+            UNIQUE (report_id, name),
+            FOREIGN KEY (report_id) REFERENCES report_configs(id) ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS api_endpoints (
             id INTEGER PRIMARY KEY AUTOINCREMENT, report_id INTEGER NOT NULL,
             name TEXT NOT NULL, url_path TEXT UNIQUE NOT NULL,

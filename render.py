@@ -898,6 +898,10 @@ function applyRulesJson() {
       && Object.keys(rules.nested_filter).length) {
     params.set('nested_filter', encodeURIComponent(JSON.stringify(rules.nested_filter)));
   }
+  if (rules.result !== undefined && rules.result !== null && rules.result !== '') {
+    var ridx = parseInt(rules.result, 10);
+    if (!isNaN(ridx) && ridx >= 0) params.set('result', String(ridx));
+  }
    params.set('page', '1');
    navigateTo('?' + params.toString());
  }
@@ -1194,6 +1198,8 @@ _NAV_GROUPS = [
     ("分析", [
         ("report", "/report", "报表中心",
          '<path d="M4 19V5m0 14h16M8 15v-4m4 4V7m4 8v-6"/>'),
+        ("quality", "/quality", "质量检测",
+         '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>'),
     ]),
     ("管理", [
         ("config", "/config", "概览",
@@ -1948,18 +1954,14 @@ def build_nested_filter_builder_html(all_columns: list[str], nested_filter=None)
     )
 
 
-def build_current_rules_section_html(filters, sorts, display_columns: list[str],
-                                      all_columns: list[str],
-                                      nested_filter=None) -> str:
-    """
-    构建「规则」页签内容（R2-D：左右分栏双卡，原型 page-detail）。
-    左卡=嵌套条件构建器；右卡=当前报表筛选/排序/字段规则为 JSON 格式，提供
-    复制/应用按钮，方便用户将规则粘贴到 API 接口配置表单。
-    """
-    sorts = sorts or []
-    filters = filters or []
+def build_current_rules_dict(filters, sorts, display_columns: list[str],
+                             all_columns: list[str], nested_filter=None,
+                             result_index: int = None) -> dict:
+    """构建当前报表规则 JSON 对象（当前规则展示 / 预设保存共用单一结构）。
 
-    # 构建 JSON 规则对象
+    result_index 仅在多结果集（子表格）报表传入：写入 `result` 键，使规则
+    JSON 与预设一样携带子表格关联；单结果集不写该键（兼容 API rule_json）。
+    """
     rules = {}
     if filters:
         rules["filters"] = [
@@ -1979,8 +1981,254 @@ def build_current_rules_section_html(filters, sorts, display_columns: list[str],
     # 使「当前规则」成为可整体复制、粘贴到 API 配置的唯一完整来源
     if nested_filter:
         rules["nested_filter"] = nested_filter
+    if result_index is not None:
+        rules["result"] = int(result_index)
+    return rules
 
+
+_PRESET_NAME_MAX = 120
+
+# 规则预设卡（报表页规则页签）：仅布局规则，颜色/字号/边框复用公共令牌与组件
+PRESETS_CSS = """
+.preset-save-form{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+.preset-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.preset-row .grow{flex:1 1 240px;min-width:0}
+.preset-row label{display:block;font-size:var(--fs-12);font-weight:500;color:var(--ink-2);margin-bottom:5px}
+.preset-save-msg{font-size:var(--fs-12);color:var(--ok-ink);white-space:nowrap}
+.preset-list{display:flex;flex-direction:column}
+.preset-item{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line-soft)}
+.preset-item:first-child{border-top:0;padding-top:0}
+.preset-item .grow{flex:1 1 220px;min-width:0}
+.preset-name-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.preset-name{font-weight:600;color:var(--ink-1);overflow-wrap:anywhere}
+.preset-meta{font-size:var(--fs-12);color:var(--ink-3);margin-top:2px;overflow-wrap:anywhere}
+.preset-actions{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;flex:0 0 auto;justify-content:flex-end}
+.preset-select{margin:0;flex:0 0 15px}
+.preset-rename-form{display:none;align-items:center;gap:6px;flex:1 1 240px;min-width:0}
+.preset-rename-form input{min-width:0}
+.preset-item[data-renaming] .preset-name{display:none}
+.preset-item[data-renaming] .preset-rename-form{display:flex}
+.preset-item[data-renaming] .preset-rename-trigger{display:none}
+.preset-empty{font-size:var(--fs-12);color:var(--ink-3)}
+@media (max-width:640px){
+  .preset-item{align-items:stretch}
+  .preset-actions{width:100%;flex-wrap:wrap;justify-content:flex-start}
+  .preset-rename-form{flex:1 1 180px}
+  .preset-item[data-renaming] .preset-rename-form{flex:1 1 100%}
+}
+"""
+
+
+def _preset_result_label(result_index, result_names, num_results) -> str:
+    """多结果集（子表格）报表的预设关联标签；单结果集返回空串。"""
+    if not num_results or int(num_results) <= 1:
+        return ""
+    try:
+        idx = max(0, int(result_index or 0))
+    except (TypeError, ValueError):
+        idx = 0
+    if result_names and idx < len(result_names):
+        name = result_names[idx]
+    else:
+        name = f"结果{idx + 1}"
+    return f"子表格：{name}"
+
+
+def _preset_rules_brief(rules_json: str) -> str:
+    """预设规则摘要（只读解析，损坏时降级提示，不阻断页面）。"""
+    try:
+        rules = json.loads(rules_json or "{}")
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return "规则 JSON 无法解析"
+    if not isinstance(rules, dict):
+        return "规则 JSON 无法解析"
+    parts = []
+    filters = rules.get("filters")
+    if isinstance(filters, list) and filters:
+        parts.append(f"筛选 {len(filters)}")
+    sorts = rules.get("sorts")
+    if isinstance(sorts, list) and sorts:
+        parts.append(f"排序 {len(sorts)}")
+    if rules.get("columns"):
+        parts.append("自定义字段")
+    nf = rules.get("nested_filter")
+    if isinstance(nf, dict) and nf:
+        parts.append("嵌套条件")
+    return " · ".join(parts) if parts else "无自定义规则"
+
+
+def build_report_preset_item_html(preset: dict, report_id: int,
+                                  result_names: list = None,
+                                  num_results: int = 1,
+                                  page_size: int = None,
+                                  result_label: str = None) -> str:
+    """渲染单条预设行（服务端初始列表 / 异步保存/改名后的 DOM 更新共用）。"""
+    rid = int(report_id)
+    try:
+        pid = int(preset.get("id") or 0)
+    except (TypeError, ValueError):
+        pid = 0
+    pname = str(preset.get("name") or "")
+    try:
+        pidx = max(0, int(preset.get("result_index") or 0))
+    except (TypeError, ValueError):
+        pidx = 0
+    sub_label = (result_label if result_label is not None
+                 else _preset_result_label(pidx, result_names or [], num_results))
+    brief = _preset_rules_brief(preset.get("rules_json") or "")
+    meta = " · ".join(x for x in (sub_label, brief) if x)
+    apply_href = f"/report?id={rid}&apply_preset={pid}"
+    if page_size:
+        apply_href += f"&page_size={int(page_size)}"
+    rename_form = (
+        '<form method="post" action="/report/preset/rename" '
+        'class="preset-rename-form" onsubmit="return renamePresetAsync(event, this)">'
+        f'<input type="hidden" name="id" value="{rid}">'
+        f'<input type="hidden" name="preset_id" value="{pid}">'
+        + (f'<input type="hidden" name="page_size" value="{int(page_size)}">'
+           if page_size else "") +
+        f'<input type="text" name="preset_name" value="{_escape(pname)}" '
+        f'maxlength="{_PRESET_NAME_MAX}" aria-label="修改预设别名" required>'
+        '<button type="submit" class="btn btn-primary btn-sm">保存</button>'
+        '<button type="button" class="btn btn-ghost btn-sm" '
+        'onclick="cancelPresetRename(this)">取消</button>'
+        '</form>'
+    )
+    confirm_msg = f"确定删除预设「{pname}」？删除后不可恢复。"
+    delete_form = (
+        '<form method="post" action="/report/preset/delete" style="display:inline" '
+        f'data-confirm="{_escape(confirm_msg)}" '
+        'onsubmit="return deletePresetAsync(event, this)">'
+        f'<input type="hidden" name="id" value="{rid}">'
+        f'<input type="hidden" name="preset_id" value="{pid}">'
+        '<button type="submit" class="btn btn-danger btn-sm">删除</button>'
+        '</form>'
+    )
+    return (
+        f'<div class="preset-item" data-preset-id="{pid}">'
+        '<div class="grow">'
+        '<div class="preset-name-row">'
+        f'<span class="preset-name">{_escape(pname)}</span>'
+        + rename_form +
+        '</div>'
+        f'<div class="preset-meta">{_escape(meta)}</div>'
+        '</div>'
+        '<div class="preset-actions">'
+        f'<input type="checkbox" class="preset-select" value="{pid}" '
+        f'aria-label="选择预设 {_escape(pname)}" '
+        'onchange="updatePresetBatchState(this.closest(\'.card\'))">'
+        f'<a class="btn btn-primary btn-sm" href="{_escape(apply_href)}">应用</a>'
+        '<button type="button" class="btn btn-outline btn-sm preset-rename-trigger" '
+        'onclick="startPresetRename(this)">改名</button>'
+        + delete_form +
+        '</div></div>'
+    )
+
+
+def build_report_presets_card_html(report_id: int, presets: list,
+                                   active_index: int, result_names: list,
+                                   num_results: int, rules_compact: str,
+                                   page_size: int = None,
+                                   page: int = None) -> str:
+    """构建「规则预设」卡：保存当前规则 + 预设列表（应用/改名/删除）。
+
+    - 保存 / 改名 / 删除均为异步 POST（仅改预设表，不刷新页面、不改 URL、
+      不改当前规则）；应用走 GET /report?id=N&apply_preset=ID 由服务端 302
+      以预设规则整体替换当前规则（唯一会改变报表视图的动作）。
+    - 保存的规则 JSON 与页面「当前规则」一致（多结果集报表含 result 字段）；
+      提交 result / result_label 使预设与子表格建立关联。
+    """
+    if not report_id or int(report_id) <= 0:
+        return ""
+    rid = int(report_id)
+    active_idx = max(0, int(active_index or 0))
+    num_results = int(num_results or 1)
+    page_size_hidden = (f'<input type="hidden" name="page_size" '
+                        f'value="{int(page_size)}">' if page_size else "")
+    current_sub = _preset_result_label(active_idx, result_names, num_results)
+    sub_hint = (f'<div class="field-hint">当前子表格：{_escape(current_sub[4:])}'
+                '（保存后预设将关联该子表格，应用时自动切换）</div>'
+                if current_sub else "")
+    save_form = (
+        '<form method="post" action="/report/preset/save" class="preset-save-form" '
+        'onsubmit="return savePresetAsync(event, this)">'
+        f'<input type="hidden" name="id" value="{rid}">'
+        f'<input type="hidden" name="result" value="{active_idx}">'
+        f'<input type="hidden" name="result_label" value="{_escape(current_sub)}">'
+        f'<input type="hidden" name="rule_json" value="{_escape(rules_compact)}">'
+        + page_size_hidden +
+        '<div class="preset-row">'
+        '<div class="grow">'
+        '<label for="preset-name-input">保存当前规则为预设</label>'
+        f'<input id="preset-name-input" type="text" name="preset_name" '
+        f'maxlength="{_PRESET_NAME_MAX}" '
+        'placeholder="输入预设别名（下次可直接调用）" required>'
+        '</div>'
+        '<button type="submit" class="btn btn-primary btn-sm">保存当前规则</button>'
+        '<span class="preset-save-msg" role="status" aria-live="polite"></span>'
+        '</div>' + sub_hint +
+        '</form>'
+    )
+
+    items = [
+        build_report_preset_item_html(
+            p, rid, result_names=result_names, num_results=num_results,
+            page_size=page_size)
+        for p in (presets or [])
+        if isinstance(p, dict) and p.get("id")
+    ]
+    empty_html = (
+        '<div class="preset-empty">暂无预设。保存当前规则后可在此一键应用，'
+        '并随时修改预设别名。</div>'
+    )
+    items_html = "".join(items)
+    list_html = ('<div class="preset-list">'
+                 + (items_html if items else empty_html) + '</div>')
+    toolbar = (
+        '<div class="actions">'
+        '<label class="check-inline"><input type="checkbox" id="preset-select-all" '
+        'onchange="toggleAllPresets(this)"'
+        + ('' if items else ' disabled') + '>全选</label>'
+        '<button type="button" id="preset-batch-delete" class="btn btn-danger btn-sm" '
+        'onclick="deleteSelectedPresets(this)" disabled>删除所选</button>'
+        '</div>'
+    )
+    return (
+        f'<div class="card" style="margin-top:16px" data-report-id="{rid}">'
+        '<div class="card-head"><h2>规则预设</h2>' + toolbar + '</div>'
+        '<div>' + save_form + list_html + '</div>'
+        '</div>'
+    )
+
+
+def build_current_rules_section_html(filters, sorts, display_columns: list[str],
+                                      all_columns: list[str],
+                                      nested_filter=None,
+                                      presets: list = None,
+                                      report_id: int = None,
+                                      active_index: int = None,
+                                      result_names: list = None,
+                                      num_results: int = 1,
+                                      page_size: int = None,
+                                      page: int = None) -> str:
+    """
+    构建「规则」页签内容（R2-D：左右分栏双卡，原型 page-detail）。
+    左卡=嵌套条件构建器；右卡=当前报表筛选/排序/字段规则为 JSON 格式，提供
+    复制/应用按钮，方便用户将规则粘贴到 API 接口配置表单。
+    多结果集（子表格）报表的规则 JSON 附带 result 关联；report_id>0 时在下方
+    渲染「规则预设」卡（保存当前规则 / 应用 / 修改别名 / 删除）。
+    """
+    sorts = sorts or []
+    filters = filters or []
+
+    # 多结果集才把子表格索引写进规则 JSON；单结果集保持既有四键结构
+    result_index = (active_index
+                    if (num_results and int(num_results) > 1) else None)
+    rules = build_current_rules_dict(
+        filters, sorts, display_columns, all_columns,
+        nested_filter=nested_filter, result_index=result_index)
     rules_json = json.dumps(rules, indent=2, ensure_ascii=False)
+    rules_compact = json.dumps(rules, ensure_ascii=False)
 
     # 可读摘要
     summary_parts = []
@@ -2000,6 +2248,10 @@ def build_current_rules_section_html(filters, sorts, display_columns: list[str],
         summary_parts.append(f'字段: {", ".join(_escape(c) for c in display_columns)}')
     if not summary_parts:
         summary_parts.append("无自定义规则（显示全部字段和数据）")
+    if result_index is not None:
+        result_label = _preset_result_label(result_index, result_names, num_results)
+        if result_label:
+            summary_parts.append(_escape(result_label))
 
     content = (
         '<div>'
@@ -2010,7 +2262,9 @@ def build_current_rules_section_html(filters, sorts, display_columns: list[str],
         f'{_escape(rules_json)}</textarea>'
         '</div>'
         '<div>'
-        '提示: 以上 JSON 同时包含筛选/排序/字段/嵌套筛选，粘贴到 API 接口配置的「规则 JSON」即可完整复用当前报表规则。'
+        '提示: 以上 JSON 同时包含筛选/排序/字段/嵌套筛选'
+        + ('/子表格' if result_index is not None else '')
+        + '，粘贴到 API 接口配置的「规则 JSON」即可完整复用当前报表规则。'
         '</div>'
     )
     builder_html = build_nested_filter_builder_html(all_columns, nested_filter)
@@ -2028,7 +2282,12 @@ def build_current_rules_section_html(filters, sorts, display_columns: list[str],
                   '<button type="button" onclick="applyRulesJson()" '
                   'class="btn btn-secondary btn-sm">从 JSON 应用</button>'
                   '</div></div>' + content + '</div>')
-    return f'<div class="grid-2">{left_card}{right_card}</div>'
+    presets_card = ""
+    if report_id and int(report_id) > 0:
+        presets_card = build_report_presets_card_html(
+            report_id, presets, active_index or 0, result_names or [],
+            num_results, rules_compact, page_size=page_size, page=page)
+    return f'<div class="grid-2">{left_card}{right_card}</div>{presets_card}'
 
 
 def build_memo_section_html(memo_raw: str, report_id: int = None) -> str:
@@ -2181,19 +2440,28 @@ def build_sort_bar_html(report_id, page_size, sorts, filters,
 
 def build_table_header_html(columns, display_columns, sorts, filters,
                              report_id, page_size, cols_param, result_param,
-                             nested_filter=None) -> str:
+                             nested_filter=None, hidden_columns=None) -> str:
     """构建表头 HTML（排序行 + 独立快筛行）。
 
     R2-D（原型 page-detail 数据页签）：第 1 行 <tr> 只放列名与排序双箭头；
     第 2 行 <tr class="qf-row"> 放筛选操作符下拉框 + 筛选输入框（表头下独立
     快筛行）。筛选协议（f_/op_ 参数名、form="ff" 关联、操作符集合）不变。
+
+    hidden_columns：字段编辑模式需要真实 DOM 单元格做实时预览；传入时把这些
+    当前隐藏列也渲染进表头/快筛行，并加 class="col-hidden" 默认隐藏。
     """
     sorts = sorts or []
     filters = filters or []
     filter_form_id = "ff"
+    display_set = set(display_columns)
+    render_columns = list(display_columns) + [
+        c for c in (hidden_columns or []) if c not in display_set
+    ]
     thead_parts = ["<tr>"]
     qf_parts = ['<tr class="qf-row">']
-    for col in display_columns:
+    for col in render_columns:
+        is_hidden = col not in display_set
+        hidden_attr = ' class="col-hidden"' if is_hidden else ""
         current_dir = None
         sort_priority = 0
         for idx, (c, d) in enumerate(sorts, 1):
@@ -2272,7 +2540,7 @@ def build_table_header_html(columns, display_columns, sorts, filters,
 
         # 批次6#25：data-col 供前端列设置 localStorage 记忆定位列（排序行/快筛行
         # 同步隐藏 + 同索引 td 隐藏；R2-D：快筛移至表头下独立 qf-row）
-        thead_parts.append(f"""<th data-col="{_escape(col)}">
+        thead_parts.append(f"""<th data-col="{_escape(col)}"{hidden_attr}>
   <div class="sort-links" style="display:inline-flex;align-items:center;gap:0">
     <a href="{asc_href}" class="sort-link" title="升序">{_escape(col)}</a>
     <a href="{asc_href}" class="sort-link" title="升序"><span class="{asc_cls}">▲</span></a>
@@ -2280,7 +2548,7 @@ def build_table_header_html(columns, display_columns, sorts, filters,
     {priority_badge}
   </div>
 </th>""")
-        qf_parts.append(f"""<td data-col="{_escape(col)}">
+        qf_parts.append(f"""<td data-col="{_escape(col)}"{hidden_attr}>
   <div class="filter-row" style="display:flex;gap:2px;align-items:center">
     <select class="filter-op" form="{filter_form_id}" name="{filter_op_name}"
       style="flex-shrink:0;cursor:pointer"
@@ -2297,12 +2565,18 @@ def build_table_header_html(columns, display_columns, sorts, filters,
 
 
 def build_table_body_html(rows, display_indices, filters=None,
-                          clear_filters_href: str = None) -> str:
+                          clear_filters_href: str = None,
+                          display_columns=None,
+                          hidden_indices=None,
+                          hidden_columns=None) -> str:
     """构建表格数据行 HTML。
 
     批次5#19（spec ux-optimization）：空结果按是否有筛选区分文案——
     filters 非空显示「{_icon("search")} 没有符合筛选条件的行」+ 服务端构造好的
     「清除筛选」链接（当前路径去掉 f_*/op_* 参数）；否则保持「暂无数据」。
+
+    display_columns / hidden_indices / hidden_columns：字段编辑模式实时重排/显隐
+    需要每个数据格带 data-col；隐藏列同样渲染并加 class="col-hidden" 默认隐藏。
     """
     tbody = ""
     if not rows:
@@ -2317,9 +2591,19 @@ def build_table_body_html(rows, display_indices, filters=None,
         else:
             tbody = build_empty_row_html(999, "暂无数据", with_icon=True)
     else:
+        hidden_indices = list(hidden_indices or [])
+        hidden_columns = list(hidden_columns or [])
         for row in rows:
-            cells = "".join(f"<td>{_escape(row[i])}</td>" for i in display_indices)
-            tbody += "<tr>" + cells + "</tr>"
+            cell_parts = []
+            for pos, i in enumerate(display_indices):
+                col = display_columns[pos] if display_columns is not None and pos < len(display_columns) else None
+                attr = f' data-col="{_escape(col)}"' if col is not None else ''
+                cell_parts.append(f"<td{attr}>{_escape(row[i])}</td>")
+            for pos, i in enumerate(hidden_indices):
+                col = hidden_columns[pos] if pos < len(hidden_columns) else None
+                attr = f' data-col="{_escape(col)}"' if col is not None else ''
+                cell_parts.append(f'<td{attr} class="col-hidden">{_escape(row[i])}</td>')
+            tbody += "<tr>" + "".join(cell_parts) + "</tr>"
     return tbody
 
 
@@ -2361,7 +2645,7 @@ def build_controls_bar_html(report_id, page_size, sorts, filters,
   </form>
   {f'<span class="sep"></span>{result_html}' if result_html else ''}
   <div class="grow"></div>
-  <button type="button" class="btn btn-sm btn-secondary" onclick="openPanel('fieldSettingsPanel')">{_icon("settings")} 字段设置</button>
+  <button type="button" class="btn btn-sm btn-secondary" id="fieldSettingsBtn" onclick="enterFieldEdit()">{_icon("settings")} 字段设置</button>
   <button type="button" class="btn btn-sm btn-secondary" onclick="openPanel('sortSettingsPanel')">{_icon("list")} 排序设置</button>
   <button type="button" class="btn btn-sm btn-secondary" onclick="gotoTab('rules')">高级筛选</button>
   <span class="sep"></span>
@@ -2743,44 +3027,117 @@ def build_export_modal_html(report_id, sorts, filters, cols_param,
 """
 
 
-def build_field_settings_panel_html(all_columns, display_columns) -> str:
-    """构建字段设置面板 HTML。"""
-    field_settings_items = []
-    for idx, col in enumerate(all_columns):
-        checked = "checked" if col in display_columns else ""
-        pos = display_columns.index(col) if col in display_columns else -1
-        up_disabled = "disabled" if pos <= 0 else ""
-        down_disabled = "disabled" if pos >= len(display_columns) - 1 or pos < 0 else ""
-        bg_color = '#f8fafc' if col in display_columns else '#fff'
-        field_settings_items.append(
-            f'<label class="field-item" draggable="true" style="display:flex;align-items:center;gap:8px">'
-            f'<span class="drag-handle" style="cursor:grab;flex-shrink:0" title="拖拽排序">⠿</span>'
-            f'<input type="checkbox" name="col_visible" value="{_escape(col)}" {checked} '
-            f'onchange="toggleFieldItem(this)" onclick="event.stopPropagation()">'
-            f'<span style="flex:1">{_escape(col)}</span>'
-            f'<input type="hidden" name="col_order" value="{_escape(col)}">'
-            f'<button type="button" class="field-up" {up_disabled} onclick="moveField(this,-1)">▲</button>'
-            f'<button type="button" class="field-down" {down_disabled} onclick="moveField(this,1)">▼</button>'
-            f'</label>'
-        )
-    field_settings_html = (
-        '<div id="fieldSettingsPanel" class="side-panel" role="dialog" '
-        'aria-modal="true" aria-label="字段设置">'
-        '<div class="panel-head"><h3>字段设置</h3>'
-        '<button type="button" class="btn btn-sm btn-ghost" '
-        'onclick="closePanel(\'fieldSettingsPanel\')">收起</button></div>'
-        '<div id="fieldList" style="display:grid;'
-        'grid-template-columns:1fr;gap:6px;max-height:60vh;overflow-y:auto">'
-        + "".join(field_settings_items) +
-        '</div>'
-        '<div style="display:flex;gap:8px">'
-        '<button type="button" onclick="selectAllFields(true)" class="btn btn-outline btn-sm">全选</button>'
-        '<button type="button" onclick="selectAllFields(false)" class="btn btn-outline btn-sm">全不选</button>'
-        '<button type="button" onclick="applyFieldSettings()" class="btn btn-primary btn-sm">应用</button>'
-        '</div>'
-        '</div>'
+def build_field_settings_panel_html(all_columns, display_columns, first_row=None) -> str:
+    """构建字段设置独立工作区（v3：编辑态整屏切换，不与底层表格叠层）。
+
+    已显示列卡片带第一行数据（first_row: {列名: 展示值}）供用户核对是否选对；
+    未显示字段用 flex-wrap 多列字段墙铺开；头部/内容/底栏为 flex 兄弟节点，
+    任意视口高度下底栏都不会压住内容。保留 #fieldSettingsPanel 与
+    enterFieldEdit / cancelFieldEdit / applyFieldSettings 契约。
+    """
+    display_columns = list(display_columns or [])
+    display_set = set(display_columns)
+    hidden_columns = [c for c in all_columns if c not in display_set]
+    samples = first_row or {}
+
+    def _sample_text(col):
+        val = samples.get(col)
+        if val is None or str(val) == "":
+            return "—"
+        return str(val)
+
+    all_cols_inputs = "".join(
+        f'<input type="hidden" value="{_escape(c)}" data-sample="{_escape(_sample_text(c))}">'
+        for c in all_columns
     )
-    return field_settings_html
+    shown_parts = []
+    for idx, col in enumerate(display_columns):
+        left_disabled = " disabled" if idx == 0 else ""
+        right_disabled = " disabled" if idx == len(display_columns) - 1 else ""
+        sample = _sample_text(col)
+        shown_parts.append(
+            f'<div class="field-ws-chip shown-chip" draggable="true" tabindex="0" '
+            f'data-col="{_escape(col)}" data-zone="shown">'
+            f'<span class="handle" title="拖动排序">⠿</span>'
+            f'<span class="idx">{idx + 1}</span>'
+            f'<span class="meta"><span class="name" title="{_escape(col)}">{_escape(col)}</span>'
+            f'<span class="sample" title="首行数据：{_escape(sample)}">首行：{_escape(sample)}</span></span>'
+            f'<span class="ops">'
+            f'<button type="button" class="ws-btn" data-ws-act="left" title="左移" '
+            f'aria-label="左移 {_escape(col)}"{left_disabled}>◀</button>'
+            f'<button type="button" class="ws-btn" data-ws-act="right" title="右移" '
+            f'aria-label="右移 {_escape(col)}"{right_disabled}>▶</button>'
+            f'<button type="button" class="ws-btn ws-btn-danger" data-ws-act="hide" title="隐藏该列" '
+            f'aria-label="隐藏 {_escape(col)}">×</button>'
+            f'</span></div>'
+        )
+    shown_html = ("".join(shown_parts) if shown_parts
+                  else '<div class="field-ws-empty">暂无显示列：从下方未显示字段中点击或拖入</div>')
+    hidden_parts = []
+    for col in hidden_columns:
+        hidden_parts.append(
+            f'<div class="field-ws-chip hidden-chip" draggable="true" tabindex="0" '
+            f'data-col="{_escape(col)}" data-zone="hidden" '
+            f'title="点击加入末尾，或拖到上方指定位置">'
+            f'<span class="handle" title="拖到上方指定位置">⠿</span>'
+            f'<span class="name">{_escape(col)}</span>'
+            f'<span class="plus">＋</span></div>'
+        )
+    hidden_html = ("".join(hidden_parts) if hidden_parts
+                   else '<div class="field-ws-empty">全部字段都已显示</div>')
+    shown_count = len(display_columns)
+    hidden_count = len(hidden_columns)
+    total = len(all_columns)
+    return (
+        '<section id="fieldSettingsPanel" class="field-workspace" role="dialog" '
+        'aria-modal="true" aria-label="字段设置">'
+        '<header class="field-ws-head">'
+        '<h3>字段设置</h3>'
+        f'<span class="field-ws-sub" id="fieldWsSub">共 {total} 列 · 已显示 {shown_count} 列</span>'
+        '<button type="button" class="btn btn-sm btn-ghost" onclick="cancelFieldEdit()">收起</button>'
+        '</header>'
+        '<div class="field-ws-tools">'
+        '<div class="field-ws-search" id="fieldWsSearchWrap">'
+        '<input id="fieldWsSearch" type="text" placeholder="搜索字段名称…" autocomplete="off" '
+        'oninput="fieldEditRenderWorkspace()" aria-label="搜索字段">'
+        '<button type="button" class="field-ws-clear" title="清空搜索" onclick="fieldEditClearSearch()">×</button>'
+        '</div>'
+        '<span class="field-ws-stat" id="fieldWsStat"></span>'
+        '<button type="button" class="btn btn-sm btn-outline" id="fieldHideAllBtn" '
+        'onclick="fieldEditHideAll()">全部隐藏</button>'
+        '<button type="button" class="btn btn-sm btn-outline" id="fieldShowAllBtn" '
+        'onclick="fieldEditShowAll()">全部显示</button>'
+        '<button type="button" class="btn btn-sm btn-ghost" id="fieldResetBtn" '
+        'onclick="fieldEditReset()" title="恢复全部列与默认顺序">恢复默认</button>'
+        '</div>'
+        '<div class="field-ws-scroll" id="fieldWsScroll">'
+        '<section class="field-ws-zone">'
+        '<div class="field-ws-zone-head">'
+        f'<h4>已显示列（按此顺序输出）<span class="field-ws-count" id="fieldShownCount">{shown_count}</span></h4>'
+        '<span class="field-ws-hint">拖动排序，或点 ◀ ▶ 微调；点 × 隐藏；整块可拖到下方未显示区</span>'
+        '</div>'
+        f'<div class="field-ws-wall" id="fieldShownWall" data-zone="shown">{shown_html}</div>'
+        '</section>'
+        '<section class="field-ws-zone">'
+        '<div class="field-ws-zone-head">'
+        f'<h4>未显示字段<span class="field-ws-count" id="fieldHiddenCount">{hidden_count}</span></h4>'
+        '<span class="field-ws-hint">点击整块加入末尾，或拖到上方已显示区任意位置插入</span>'
+        '</div>'
+        f'<div class="field-ws-wall" id="fieldHiddenWall" data-zone="hidden">{hidden_html}</div>'
+        '</section>'
+        '</div>'
+        '<footer class="field-ws-foot">'
+        f'<span class="summary" id="fieldWsSummary">已显示 {shown_count} / 共 {total} 列</span>'
+        '<span class="dirty" id="fieldWsDirty">有未应用修改</span>'
+        '<div class="acts">'
+        '<button type="button" class="btn btn-sm btn-outline" onclick="cancelFieldEdit()">取消</button>'
+        '<button type="button" class="btn btn-sm btn-primary" id="fieldApplyBtn" '
+        'onclick="applyFieldSettings()">应用</button>'
+        '</div>'
+        '</footer>'
+        f'<div id="fieldAllCols" hidden>{all_cols_inputs}</div>'
+        '</section>'
+    )
 
 
 def build_sort_settings_panel_html(sorts, all_columns) -> str:
@@ -3033,7 +3390,8 @@ def build_move_buttons_html(item_id: int, section: str, index: int, total: int) 
 
 def build_pool_form_html(pool: dict = None, copy_mode: bool = False, is_edit: bool = None,
                          prefill_copy_suffix: bool = True,
-                         proxies: list[dict] = None) -> str:
+                         proxies: list[dict] = None,
+                         quality_cfg: dict = None) -> str:
     """渲染连接池编辑/新增/复制表单（纯数据 → HTML，无 DB 调用）
 
     is_edit: 显式指定编辑模式（None 时按 pool 是否非空 + copy_mode 判定）
@@ -3111,6 +3469,29 @@ def build_pool_form_html(pool: dict = None, copy_mode: bool = False, is_edit: bo
     proxy_checked = " checked" if proxy_enabled else ""
     proxy_hidden_cls = "" if proxy_enabled else " hidden"
 
+    qcfg = quality_cfg or {}
+    q_use_default = bool(qcfg.get("use_default", True))
+    q_defaults = qcfg.get("defaults") or {
+        "connect_slow_ms": 1000, "exec_slow_ms": 3000,
+        "probe_timeout_sec": 60}
+    q_custom = qcfg.get("custom") or {}
+    q_def_checked = " checked" if q_use_default else ""
+    q_cus_checked = "" if q_use_default else " checked"
+    q_hidden = " hidden" if q_use_default else ""
+    q_default_text = (
+        f"连接 {int(q_defaults.get('connect_slow_ms') or 1000)} ms / "
+        f"运算 {int(q_defaults.get('exec_slow_ms') or 3000)} ms / "
+        f"硬超时 {int(q_defaults.get('probe_timeout_sec') or 60)} s")
+    q_conn = (q_custom.get("connect_slow_ms")
+              if q_custom.get("connect_slow_ms") is not None
+              else int(q_defaults.get("connect_slow_ms") or 1000))
+    q_exec = (q_custom.get("exec_slow_ms")
+              if q_custom.get("exec_slow_ms") is not None
+              else int(q_defaults.get("exec_slow_ms") or 3000))
+    q_timeout = (q_custom.get("probe_timeout_sec")
+                 if q_custom.get("probe_timeout_sec") is not None
+                 else int(q_defaults.get("probe_timeout_sec") or 60))
+
     form_html = f"""<div class="card">
 <h2>{title}</h2>
 <form method="post" action="{action_url}" class="config-form">
@@ -3140,6 +3521,33 @@ def build_pool_form_html(pool: dict = None, copy_mode: bool = False, is_edit: bo
               onclick="testPoolProxy(this.form)">测试代理</button>
       <span id="pool-proxy-test-result" class="test-result"></span>
     </div>
+  </div>
+  <div class="span-full">
+    <label>质量检测阈值
+      <span class="field-hint">「使用全局默认值」动态读取全局设置（不复制快照），可随时切回默认</span>
+    </label>
+    <label class="check-inline">
+      <input type="radio" name="quality_use_default" value="1" onchange="togglePoolQualityFields(this)"{q_def_checked}>
+      使用全局默认值 <span class="field-hint" id="pool-quality-default-show">{_escape(q_default_text)}</span>
+    </label>
+    <label class="check-inline">
+      <input type="radio" name="quality_use_default" value="0" onchange="togglePoolQualityFields(this)"{q_cus_checked}>
+      使用自定义值
+    </label>
+    <div class="proxy-box{q_hidden}" id="pool-quality-custom">
+      <div class="grid-3">
+        <label>连接慢阈值（ms）<input type="number" name="quality_connect_slow_ms" value="{int(q_conn)}" min="1"></label>
+        <label>运算慢阈值（ms）<input type="number" name="quality_exec_slow_ms" value="{int(q_exec)}" min="1"></label>
+        <label>硬超时（秒）<input type="number" name="quality_probe_timeout_sec" value="{int(q_timeout)}" min="1"></label>
+      </div>
+    </div>
+    <div class="proxy-test-row">
+      <button type="button" class="btn btn-outline btn-sm" data-test-latency
+              formnovalidate title="只建立连接、不执行查询，连续 3 次取最短耗时（不保存配置）"
+              onclick="testPoolLatency(this.form)">检测连接耗时</button>
+      <span id="pool-latency-result" class="test-result"></span>
+    </div>
+    <span class="field-hint">连接耗时检测只建立连接、不执行查询，给出 3 次建连的最短耗时，用于参考调整「连接慢阈值」。</span>
   </div>
   <div class="form-actions span-full">
     <button type="submit" class="btn btn-primary">保存</button>
@@ -3189,6 +3597,44 @@ function togglePoolProxyFields(el) {
   var form = (el && el.form) || document;
   var box = form.querySelector('#pool-proxy-fields');
   if (box) box.classList.toggle('hidden', !(el && el.checked));
+}
+function togglePoolQualityFields(el) {
+  var form = (el && el.form) || document;
+  var box = form.querySelector('#pool-quality-custom');
+  var checked = form.querySelector('input[name="quality_use_default"]:checked');
+  var useDefault = !checked || checked.value === '1';
+  if (box) box.classList.toggle('hidden', useDefault);
+}
+function testPoolLatency(form) {
+  var btn = form.querySelector('button[data-test-latency]');
+  var result = document.getElementById('pool-latency-result');
+  if (!form || !btn) return;
+  btn.disabled = true;
+  var old = btn.textContent;
+  btn.textContent = '检测中...';
+  if (result) { result.textContent = ''; result.className = 'test-result'; }
+  var fd = new URLSearchParams(new FormData(form));
+  fd.set('test_ajax', '1');
+  fetch('/config/pools/test-latency', { method: 'POST', body: fd })
+    .then(function(r) {
+      return r.json().catch(function() {
+        return { ok: false, flash: '响应解析失败（HTTP ' + r.status + '）' };
+      });
+    })
+    .then(function(data) {
+      if (result) {
+        var msg = (data && data.flash) || '未知错误';
+        result.textContent = msg;
+        result.className = 'test-result ' + ((data && data.ok) ? 'ok' : 'err');
+      }
+    })
+    .catch(function(e) {
+      if (result) { result.textContent = '请求失败: ' + e; result.className = 'test-result err'; }
+    })
+    .finally(function() {
+      btn.disabled = false;
+      btn.textContent = old;
+    });
 }
 function testPoolProxy(form) {
   var btn = form.querySelector('button[data-test-proxy]');
@@ -3796,6 +4242,8 @@ def build_category_section_html(cat_reports, unclassified_reports, all_cats,
    <span>小时（0=永久）</span>
    <button type="button" class="btn btn-info btn-sm"
      onclick="batchUpdateCache()">批量更新缓存配置</button>
+   <button type="button" class="btn btn-info btn-sm"
+     onclick="batchQualityCheck()">质量检测</button>
    <button type="button" class="btn btn-danger btn-sm"
      onclick="batchDeleteReports()">批量删除报表</button>
 </div>
@@ -3852,6 +4300,12 @@ function batchDeleteReports() {{
   if (ids.length === 0) {{ showFlashWarn('请至少选择一项'); return; }}
   if (!confirm(`确定批量删除 ${{ids.length}} 个报表？该操作不可撤销`)) return;
   submitBatchPost('/config/reports/batch-delete', ids, []);
+}}
+function batchQualityCheck() {{
+  var ids = pickedReportIds();
+  if (ids.length === 0) {{ showFlashWarn('请至少选择一项'); return; }}
+  if (!confirm(`确定对所选 ${{ids.length}} 个报表执行质量检测？含写入动作的报表会自动排除，不会执行`)) return;
+  submitBatchPost('/quality/run', ids, []);
 }}
 function updateBatchCount() {{
   /* 双形态同一报表各有一份勾选框：只把可见形态当选择源，
@@ -5556,10 +6010,16 @@ def build_scheduler_page_html(schedules: list, scheduler_enabled: bool) -> str:
     for s in schedules:
         sid = s["id"]
         task_name = _escape(s.get("name") or f"#{sid}")
-        report_names = s.get("report_names") or []
-        reports_cell = (", ".join(_escape(r) for r in report_names)
-                        if report_names else
-                        '<span>无关联报表</span>')
+        task_type = s.get("task_type") or "report"
+        if task_type == "quality":
+            rule_name = _escape(s.get("quality_rule_name") or "未绑定规则")
+            reports_cell = (f'<span class="badge badge-info">质量检测</span> '
+                            f'{rule_name}')
+        else:
+            report_names = s.get("report_names") or []
+            reports_cell = (", ".join(_escape(r) for r in report_names)
+                            if report_names else
+                            '<span>无关联报表</span>')
         badges = ""
         if s.get("exclusions"):
             badges += f' <span title="已配置执行排除（静默窗口）">{_icon("x")}</span>'
@@ -5607,7 +6067,7 @@ def build_scheduler_page_html(schedules: list, scheduler_enabled: bool) -> str:
                           "btn btn-outline btn-sm")
               + '</span></div>'
             + '<div class="table-wrap"><table><thead><tr>'
-              '<th>任务名</th><th>关联报表</th><th>计划</th>'
+              '<th>任务名</th><th>关联报表 / 规则</th><th>计划</th>'
               '<th>下次执行</th>'
               '<th>上次结果</th>'
               '<th>状态</th><th>操作</th>'
@@ -5621,7 +6081,8 @@ def build_scheduler_page_html(schedules: list, scheduler_enabled: bool) -> str:
 
 
 def build_scheduler_task_form_html(prefill: dict | None,
-                                   reports: list) -> str:
+                                   reports: list,
+                                   quality_rules: list = None) -> str:
     """构建「新建/编辑定时任务」表单（spec §7.2/§7.3，多报表组合）。
 
     prefill 为现有任务 dict（含 report_ids）时预填并带 edit_id 隐藏域；
@@ -5644,6 +6105,24 @@ def build_scheduler_task_form_html(prefill: dict | None,
     binding_map = {int(k): int(v)
                    for k, v in (pf.get("binding_enabled") or {}).items()}
     exclusions = pf.get("exclusions") or ""
+    task_type = pf.get("task_type") or "report"
+    if task_type not in ("report", "quality"):
+        task_type = "report"
+    q_rules = list(quality_rules or [])
+    selected_qrule = pf.get("quality_rule_id")
+    qrule_opts = '<option value="">-- 请选择检测规则 --</option>' + "".join(
+        f'<option value="{int(r["id"])}"'
+        + (' selected' if selected_qrule is not None
+           and str(selected_qrule) == str(r["id"]) else '')
+        + f'>{_escape(r.get("name") or r["id"])}</option>'
+        for r in q_rules if int(r.get("enabled", 1) or 0))
+    task_type_opts = "".join(
+        f'<option value="{key}"{" selected" if task_type == key else ""}>'
+        f'{label}</option>'
+        for key, label in (("report", "报表任务（现有）"),
+                           ("quality", "质量检测任务")))
+    report_card_cls = "" if task_type == "report" else " hidden"
+    quality_card_cls = "" if task_type == "quality" else " hidden"
     type_opts = "".join(
         f'<option value="{t}"{" selected" if t == stype else ""}>'
         f'{"每日" if t == "daily" else "间隔"}</option>'
@@ -5691,6 +6170,7 @@ def build_scheduler_task_form_html(prefill: dict | None,
     <div class="card">
       <div class="card-head"><h2>计划</h2></div>
       <label>任务名<input type="text" name="name" value="{_escape(name)}" required></label>
+      <label>任务类型<select name="task_type" id="sched-task-type" onchange="syncSchedTaskType()">{task_type_opts}</select></label>
       <label>调度类型<select name="schedule_type" onchange="syncSchedType()">{type_opts}</select></label>
       <div class="schedule-row span-full" id="row-interval"{interval_disp}><label>间隔（分钟）<input type="number" name="interval_minutes" value="{int(interval)}" min="1"></label></div>
       <div class="schedule-row span-full" id="row-daily"{daily_disp}><label>每日时刻<input type="time" name="daily_time" value="{_escape(daily)}"></label></div>
@@ -5700,7 +6180,7 @@ def build_scheduler_task_form_html(prefill: dict | None,
         <label class="check-inline"><input type="checkbox" name="audit_enabled" {audit_checked}> 记录执行审计</label>
       </div>
     </div>
-    <div class="card">
+    <div class="card{report_card_cls}" id="sched-report-card">
       <div class="card-head"><h2>关联报表（按序执行）</h2></div>
       <label>关联报表<span class="field-hint">勾选=绑定该报表；「参与执行」未勾选的报表在任务中停用（S10）</span></label>
       <div class="sched-reports-wrap">
@@ -5709,6 +6189,13 @@ def build_scheduler_task_form_html(prefill: dict | None,
           <tbody>{report_rows_html}</tbody>
         </table>
       </div>
+    </div>
+    <div class="card{quality_card_cls}" id="sched-quality-card">
+      <div class="card-head"><h2>质量检测规则</h2></div>
+      <label>检测规则<select name="quality_rule_id">{qrule_opts}</select>
+        <span class="field-hint">写入动作报表不会进入规则范围；在质量检测规则页维护。</span>
+      </label>
+      <p class="muted">计划执行时调用质量检测规则，结果写入质量检测中心运行记录。</p>
     </div>
   </div>
   <div class="card span-full">
@@ -5734,6 +6221,14 @@ function syncSchedType() {{
   document.getElementById('row-interval').style.display = (t === 'interval') ? '' : 'none';
   document.getElementById('row-daily').style.display = (t === 'daily') ? '' : 'none';
 }}
+function syncSchedTaskType() {{
+  var sel = document.getElementById('sched-task-type');
+  var t = sel ? sel.value : 'report';
+  var rc = document.getElementById('sched-report-card');
+  var qc = document.getElementById('sched-quality-card');
+  if (rc) rc.classList.toggle('hidden', t !== 'report');
+  if (qc) qc.classList.toggle('hidden', t !== 'quality');
+}}
 function syncBindRow(cb) {{
   var cell = cb.parentNode.parentNode.querySelector('.bind-cell');
   if (cb.checked) {{
@@ -5743,6 +6238,7 @@ function syncBindRow(cb) {{
   }}
 }}
 syncSchedType();
+syncSchedTaskType();
 </script>'''
 
 

@@ -98,9 +98,16 @@ report.allow_write 与 sql_contains_write(sql)
 
 **报表中心卡片写状态三态**（`report.render_report_selector(fn:_card)`，只看「SQL 含写」×「allow_write」，不单看 allow_write）：纯读 → **无徽标**；含写且 `allow_write=0` → **禁止写**（`badge badge-warn` 黄）；含写且 `allow_write=1` → **写操作**（`badge badge-danger` 红）。旧文案「写护栏」已废（历史事故：`if not allow_write` 会把 9/10 张纯读报表误标成红标）。
 
+**写报表执行时质量检测（2026-12-24）**：`execute_report` 对含持久写语句报表的真实用户执行（非预览、非 `force_rebuild`）用 `execute_mysql_query_timed` 逐语句计时，记录 connect/各子表状态与错误到质量检测结果文件（`quality_check.record_runtime_check`）；不改变原事务/缓存语义。多子表主动检测按逐语句 `classify_sql_statement` 分类（read/session/write），详见 `docs/compose/spec/2026-12-24-report-quality-check-design.md`。
+
 ## 多结果集
 
 `active_index` / `result` 切换 tab；`result_mode=all` 在 API 下为 JSON 数组，**CSV 不支持 → 400**。
+多结果集报表的当前规则 JSON / 规则预设带 `"result": idx` 关联子表格（单结果集不写该键）；应用预设 302 重建 URL 时整段替换当前规则并切到关联子表格。
+
+## 报表规则预设（`report_presets`）
+
+报表页规则页签可把当前 `filters/sorts/columns/nested_filter/result` JSON 命名保存；保存/改名/删除/批量删除走 `POST /report/preset/save|rename|delete|delete-batch`（JSON 响应，仅改预设表，不跳转/不刷新/不改当前 URL 与规则）；应用走 `GET /report?id=N&apply_preset=ID` → `_report_url_with_rules` 302 用预设规则整体替换（唯一改变视图的动作）。`POST /report` 兼容动作 `save_preset|rename_preset|delete_preset|apply_preset`（前三者同样返回 JSON）。DAL 与级联见 04 卷，UI 结构见 06 卷。
 
 ## 预设 / 模板 / Markdown
 

@@ -406,7 +406,7 @@ class ReportScheduler:
         started = time.time()
         next_run_at = None
         try:
-            err = self._execute_schedule(sched)
+            err = self._execute_schedule(sched, session_user=audit_user)
             if err:
                 # 多报表聚合（用户确认 2026-08-24）：单绑定失败不中断整包，
                 # 已完成绑定正常落库；任一绑定失败 → 整体记 fail。
@@ -479,17 +479,29 @@ class ReportScheduler:
             except Exception:
                 logging.warning("定时任务 #%s 审计写入失败", sid)
 
-    def _execute_schedule(self, sched: dict) -> Optional[str]:
+    def _execute_schedule(self, sched: dict, session_user=None) -> Optional[str]:
         """执行报表查询主体（B12 写护栏由 execute_report 内 PH-05 生效）。
 
         任务可绑定多张报表：按 order_index 顺序依次执行各启用绑定（T4）。
         单绑定执行失败（pool 缺失 / SQL 报错）**不中断整包**——记录错误后
         继续执行剩余绑定，已完成的绑定正常落库（force_rebuild 写回缓存）。
         全部成功返回 None；任一绑定失败返回首个失败摘要（聚合）。
+
+        task_type=quality 时执行质量检测规则（不绑定报表；写报表自动排除）。
         """
         conn = db.get_config_db()
         errors: list[str] = []
         try:
+            if (sched.get("task_type") or "report") == "quality":
+                rule_id = sched.get("quality_rule_id")
+                if not rule_id:
+                    return "质量检测任务未绑定检测规则"
+                import quality_check
+                _run_id, err = quality_check.execute_rule_sync(
+                    conn, rule_id, trigger_type="schedule",
+                    trigger_user=session_user or "system",
+                    schedule_id=sched["id"])
+                return err
             reports = config_db.get_schedule_reports(conn, sched["id"])
             if not reports:
                 logging.warning("定时任务 #%s 无绑定报表，跳过执行", sched["id"])

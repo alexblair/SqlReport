@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>确认稿 v2：表头就地编辑 · 字段选择与排序（PC / 大屏）</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --surface:#fff; --sunken:#f1f3f7; --line:#e2e8f0; --line-strong:#cbd5e1;
+    --ink1:#0f172a; --ink2:#334155; --ink3:#64748b; --ink4:#94a3b8;
+    --accent:#4f46e5; --accent-soft:#eef2ff; --accent-line:#c7d2fe; --accent-ink:#3730a3;
+    --ok:#166534; --ok-soft:#ecfdf5; --warn:#b45309; --warn-soft:#fffbeb;
+    --r-sm:6px; --sh:0 12px 32px rgba(15,23,42,.16);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink1)}
+  button{font:inherit}
+  .wrap{max-width:1420px;margin:22px auto;padding:0 16px 56px}
+  .banner{background:var(--accent-soft);border:1px solid var(--accent-line);color:#312e81;padding:12px 14px;border-radius:10px;margin-bottom:14px}
+  .banner strong{display:block;margin-bottom:2px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+  h1{font-size:21px;margin:0 0 4px}
+  h2{font-size:15px;margin:0 0 8px}
+  h3{font-size:13px;margin:12px 0 6px;color:var(--ink2)}
+  .muted{color:var(--ink3);font-size:13px}
+  .small{font-size:12px;color:var(--ink3)}
+  .cols2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media (max-width:900px){.cols2{grid-template-columns:1fr}}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px}
+  ul{margin:6px 0 0;padding-left:18px}
+  li{margin:3px 0}
+
+  /* 演示控制条 */
+  .devbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+  .devbar .sp{flex:1}
+  .devbtn{border:1px solid var(--line-strong);background:#fff;color:var(--ink2);border-radius:999px;padding:5px 14px;font-size:13px;cursor:pointer}
+  .devbtn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .stage-wrap{display:flex;justify-content:center}
+  .stage{width:100%;max-width:1024px;transition:max-width .2s ease}
+  .stage[data-device="wide"]{max-width:1360px}
+  .stage[data-device="mobile"]{max-width:390px}
+  .device-note{font-size:12px;color:var(--ink3);margin-bottom:8px;text-align:center}
+
+  /* 模拟报表应用框 */
+  .app{position:relative;height:760px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg);box-shadow:var(--sh);display:flex;flex-direction:column}
+  .app-top{height:44px;flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:0 14px;background:#fff;border-bottom:1px solid var(--line);font-size:14px;font-weight:600}
+  .app-top .dot{width:8px;height:8px;border-radius:50%;background:#16a34a;display:inline-block}
+  .app-top .muted{font-weight:400}
+  .app-body{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;padding:14px}
+  .toolbar{flex:0 0 auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .toolbar .grow{flex:1}
+  .tb-meta{font-size:12px;color:var(--ink3)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 11px;border-radius:var(--r-sm);border:1px solid transparent;background:transparent;color:var(--ink1);font-size:13px;font-weight:500;line-height:1;cursor:pointer;white-space:nowrap}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn-outline{background:#fff;border-color:var(--line-strong);color:var(--ink2)}
+  .btn-outline:hover{border-color:var(--accent-line)}
+  .btn-ghost{color:var(--ink3)}
+  .btn-ghost:hover{color:var(--ink1);background:var(--sunken)}
+  .btn-sm{height:27px;padding:0 9px;font-size:12px}
+  .flash{display:none;flex:0 0 auto;padding:8px 12px;border-radius:8px;background:var(--ok-soft);border:1px solid #bbf7d0;color:var(--ok);font-size:12px}
+  .flash.on{display:block}
+  .mode-banner{display:none;flex:0 0 auto;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;background:var(--accent-soft);border:1px solid var(--accent-line);color:var(--accent-ink);font-size:12px}
+  .mode-banner.on{display:flex}
+  .mode-banner b{font-weight:600}
+  .mode-banner .btn{margin-left:auto}
+  .mode-banner .btn:disabled{opacity:.4;cursor:not-allowed}
+
+  /* 表格（表头就地编辑） */
+  .table-wrap{flex:1;min-height:140px;border:1px solid var(--line);border-radius:10px;background:#fff;overflow:auto;position:relative}
+  table{border-collapse:separate;border-spacing:0;width:100%;font-size:12px;white-space:nowrap}
+  th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left}
+  th{background:#fafbfd;font-weight:600;color:var(--ink2);position:sticky;top:0;z-index:2}
+  th .sarr{color:var(--ink4);margin-left:4px;font-size:10px}
+  tbody tr:hover td{background:#fafbff}
+  tbody tr:last-child td{border-bottom:0}
+  .table-empty{padding:42px 12px;text-align:center;color:var(--ink3);font-size:12px}
+
+  /* 编辑态表头 */
+  table.editing th{padding:6px 6px;background:#f8f9fe}
+  .edit-th{min-width:104px;cursor:grab;user-select:none;position:relative;border-right:1px solid var(--line);vertical-align:middle}
+  .edit-th:hover{background:#eef0fe}
+  .edit-th:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  .edit-th .h-inner{display:flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:6px;background:#fff;padding:4px 5px;min-height:30px}
+  .edit-th:hover .h-inner{border-color:var(--accent-line);box-shadow:0 0 0 2px var(--accent-soft)}
+  .edit-th .h-handle{color:var(--ink4);font-size:12px;line-height:1;cursor:grab;flex:0 0 auto}
+  .edit-th .h-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:600;color:var(--ink1);font-size:12px}
+  .edit-th .h-ops{display:flex;gap:1px;flex:0 0 auto}
+  .edit-th .iconbtn{width:20px;height:20px;display:inline-grid;place-items:center;border:1px solid transparent;border-radius:4px;background:transparent;color:var(--ink3);cursor:pointer;font-size:9px;line-height:1;padding:0}
+  .edit-th .iconbtn:hover{background:var(--sunken);color:var(--ink1);border-color:var(--line)}
+  .edit-th .iconbtn:disabled{opacity:.25;cursor:not-allowed}
+  .edit-th .iconbtn.danger:hover{background:#fff1f2;color:#be123c;border-color:#fecdd3}
+  .edit-th.drop-before::before,.edit-th.drop-after::after{content:"";position:absolute;top:4px;bottom:4px;width:3px;background:var(--accent);border-radius:2px;z-index:3}
+  .edit-th.drop-before::before{left:-2px}
+  .edit-th.drop-after::after{right:-2px}
+  .edit-th.hit .h-inner{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 2px var(--accent-line)}
+  .edit-th.dragging .h-inner{opacity:.4}
+  .empty-drop{cursor:pointer;color:var(--accent);font-weight:500;min-width:260px;text-align:center}
+  .empty-drop .h-inner{justify-content:center;border-style:dashed;color:var(--accent)}
+
+  /* 未显示字段 Dock（自动多列网格，宽屏不滚） */
+  .dock{flex:0 0 auto;border:1px solid var(--line);border-radius:10px;background:#fbfcfe;overflow:hidden}
+  .dock.drop-hide{background:#fff1f2;box-shadow:inset 0 0 0 2px #fecdd3}
+  .dock-head{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--line);background:#f8fafc;flex-wrap:wrap}
+  .dock-head h4{margin:0;font-size:12px;font-weight:600;color:var(--ink2);display:flex;align-items:center;gap:6px}
+  .dock-head .cnt{display:inline-block;min-width:18px;text-align:center;padding:0 6px;border-radius:999px;background:var(--accent-soft);color:var(--accent-ink);font-size:11px;font-weight:600}
+  .dock-head .hint{font-size:11px;color:var(--ink4);flex:1;text-align:right;min-width:120px}
+  .dock-head .linkbtn{border:0;background:transparent;color:var(--ink3);font-size:11px;cursor:pointer;padding:2px 5px;border-radius:4px}
+  .dock-head .linkbtn:hover{color:var(--ink1);background:var(--sunken)}
+  .dock-head .linkbtn:disabled{opacity:.4;cursor:not-allowed}
+  .dock-search{display:flex;align-items:center;gap:5px;border:1px solid var(--line-strong);border-radius:6px;padding:0 7px;height:27px;background:#fff;min-width:170px}
+  .dock-search:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+  .dock-search input{border:0;outline:0;background:transparent;font:inherit;font-size:12px;width:130px;min-width:0}
+  .dock-search .clear{border:0;background:transparent;color:var(--ink4);cursor:pointer;font-size:13px;padding:0 2px;display:none}
+  .dock-search.has-val .clear{display:block}
+  .dock-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:6px;padding:8px 10px;max-height:118px;overflow-y:auto}
+  .chip{display:flex;align-items:center;gap:5px;min-height:29px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:#fff;font-size:12px;cursor:pointer;user-select:none;min-width:0}
+  .chip:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+  .chip .c-handle{color:var(--ink4);font-size:11px;line-height:1;flex:0 0 auto;cursor:grab}
+  .chip .c-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2)}
+  .chip .c-plus{flex:0 0 auto;color:var(--accent);font-weight:600;font-size:12px;border:1px solid var(--accent-line);background:var(--accent-soft);border-radius:4px;width:20px;height:20px;display:inline-grid;place-items:center;line-height:1}
+  .dock-empty{grid-column:1 / -1;padding:12px 8px;text-align:center;font-size:12px;color:var(--ink4)}
+  .dock.collapsed .dock-grid{display:none}
+
+  /* 底部编辑栏 */
+  .edit-foot{display:none;flex:0 0 auto;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+  .edit-foot.on{display:flex}
+  .edit-foot .summary{font-size:12px;color:var(--ink3);flex:1;min-width:0}
+  .edit-foot .dirty{display:none;font-size:11px;color:var(--warn);background:var(--warn-soft);border:1px solid #fde68a;border-radius:999px;padding:1px 8px}
+  .edit-foot .dirty.on{display:inline-block}
+  .edit-foot .acts{display:flex;gap:6px;flex:0 0 auto}
+
+  /* 移动端 */
+  .stage[data-device="mobile"] .app-body{padding:10px;gap:8px}
+  .stage[data-device="mobile"] .toolbar{gap:6px}
+  .stage[data-device="mobile"] .dock-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-height:150px}
+  .stage[data-device="mobile"] .dock-head .hint{display:none}
+  .stage[data-device="mobile"] .dock-search{min-width:0;flex:1}
+  .stage[data-device="mobile"] .dock-search input{width:100%}
+  .stage[data-device="mobile"] .edit-foot{flex-wrap:wrap}
+  .stage[data-device="mobile"] .edit-foot .summary{flex-basis:100%}
+  .stage[data-device="mobile"] .edit-foot .acts{margin-left:auto}
+  .stage[data-device="mobile"] .mode-banner{font-size:11px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="banner">
+    <strong>确认稿 v2 · 表头就地编辑（不再有竖列字段清单）</strong>
+    本页仅为可交互确认稿，<b>尚未修改任何生产代码</b>。请点「字段设置」进入编辑模式：直接拖动表头排序、点表头 × 隐藏；下方未显示字段为横向多列网格，点击加入或拖到表头指定位置。
+  </div>
+
+  <div class="card">
+    <h1>思路：直接编辑表头 + 未显示字段横向网格</h1>
+    <p class="muted" style="margin:4px 0 10px">上一版仍是单列竖清单，字段一多照样要上下滚。v2 把「排序」放回表格本身，「选择」放到底部多列网格，二者都不再依赖长竖列表。</p>
+    <div class="cols2">
+      <div>
+        <h3>怎么做到最少滚动</h3>
+        <ul class="small">
+          <li><b>排序零滚动</b>：表头就是排序画布，列在眼前直接左右拖动，不再在抽屉里找位置。</li>
+          <li><b>选择不滚动</b>：未显示字段用 <code>auto-fill</code> 多列网格铺开（大屏每行可放 8~10 个，20~30 个字段只需 2~3 行），不再是一列长清单。</li>
+          <li><b>找不到就搜</b>：底部搜索框过滤未显示字段，同时高亮表头中已显示的匹配列。</li>
+          <li><b>拖到边缘自动横滚</b>：拖动表头到表格左右边缘时自动横向滚动，跨屏列也能一次拖到位。</li>
+          <li><b>保留微调</b>：表头行内保留 ◀ ▶（触屏/键盘 <code>Alt+←/→</code>），不依赖精确拖拽。</li>
+        </ul>
+      </div>
+      <div>
+        <h3>编辑模式流程</h3>
+        <ul class="small">
+          <li>点工具栏「字段设置」→ 进入<b>表头编辑模式</b>（表头出现拖拽手柄、◀ ▶、×，表格内容实时联动）。</li>
+          <li>拖表头左右 → 实时调整列顺序；点 × → 该列移出表格并进入下方「未显示字段」网格。</li>
+          <li>未显示网格：整块点击 = 加到末尾；拖到表头某两列之间 = 精确插入；把表头列拖进网格 = 隐藏。</li>
+          <li>底部栏：已显示计数 + 未应用提示 + 恢复默认 / 取消 / 应用。取消恢复进入前状态；应用后仍通过 <code>cols</code> 参数持久化。</li>
+          <li>窄表场景：点顶部「全部隐藏」（原全不选）→ 全部字段进入下方多列网格 → 搜索或直接点选 1~2 个字段加入 → 应用，3 步完成；「全部显示」对称恢复全部列。</li>
+          <li>移动端保持同一套语义（横向表头 + 两列网格 + ◀ ▶ 微调），差异只是布局承载。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="devbar">
+      <span class="small">预览宽度：</span>
+      <button type="button" class="devbtn" data-dev="pc" aria-pressed="true">PC（1024）</button>
+      <button type="button" class="devbtn" data-dev="wide" aria-pressed="false">大屏（宽）</button>
+      <button type="button" class="devbtn" data-dev="mobile" aria-pressed="false">移动端（390）</button>
+      <span class="sp"></span>
+      <span class="small" id="quickHint">提示：点「字段设置」后，直接拖表头或用下方网格添加/隐藏字段。</span>
+    </div>
+    <div class="device-note" id="devNote">PC：表头单行就地拖拽排序；未显示字段在底部多列网格展开，无需上下滚动长清单。</div>
+
+    <div class="stage-wrap">
+      <div class="stage" id="stage" data-device="pc">
+        <div class="app" id="app">
+          <div class="app-top">
+            <span>材料订单明细</span>
+            <span class="dot"></span><span class="muted" style="font-size:12px">缓存快照</span>
+          </div>
+          <div class="app-body">
+            <div class="flash" id="flash">字段设置已应用</div>
+            <div class="toolbar">
+              <span class="tb-meta">共 128 行，7 页</span>
+              <span class="grow"></span>
+              <button type="button" class="btn btn-outline btn-sm" id="enterEditBtn" onclick="enterEdit()">⚙ 字段设置</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="flashMsg('确认稿：排序设置不在本次范围')">☰ 排序设置</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="flashMsg('确认稿：高级筛选不在本次范围')">高级筛选</button>
+            </div>
+
+            <div class="mode-banner" id="modeBanner">
+              <b>表头编辑模式</b>
+              <span>拖动表头调整列顺序 · 点表头 × 隐藏字段 · 从下方网格点击或拖入字段</span>
+              <button type="button" class="btn btn-outline btn-sm" id="hideAllBtn" onclick="hideAllCols()">全部隐藏</button>
+            </div>
+
+            <div class="table-wrap" id="tableWrap">
+              <table id="mockTable" class="editing-off">
+                <thead><tr id="theadRow"></tr></thead>
+                <tbody id="tbody"></tbody>
+              </table>
+              <div class="table-empty" id="tableEmpty" style="display:none">当前没有显示任何列。请从下方「未显示字段」点击或拖入字段；应用时至少要保留一列。</div>
+            </div>
+
+            <div class="dock collapsed" id="dock">
+              <div class="dock-head">
+                <h4>未显示字段 <span class="cnt" id="hiddenCount">0</span></h4>
+                <div class="dock-search" id="dockSearchWrap">
+                  <input id="dockSearch" type="text" placeholder="搜索字段名称…" autocomplete="off" oninput="renderEdit()">
+                  <button type="button" class="clear" title="清空搜索" onclick="clearDockSearch()">×</button>
+                </div>
+                <span class="hint">点击加入末尾 · 拖到表头任意位置插入</span>
+                <button type="button" class="linkbtn" id="showAllBtn" onclick="showAllHidden()">全部显示</button>
+              </div>
+              <div class="dock-grid" id="hiddenGrid"></div>
+            </div>
+
+            <div class="edit-foot" id="editFoot">
+              <span class="summary" id="editSummary">已显示 8 / 共 19 列</span>
+              <span class="dirty" id="editDirty">有未应用修改</span>
+              <div class="acts">
+                <button type="button" class="btn btn-ghost btn-sm" onclick="resetAll()">恢复默认（全部列）</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="cancelEdit()">取消</button>
+                <button type="button" class="btn btn-primary btn-sm" id="applyBtn" onclick="applyEdit()">应用</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>落地说明（确认后实施）</h2>
+    <div class="cols2">
+      <div>
+        <h3>涉及生产代码</h3>
+        <ul class="small">
+          <li><code>render.py</code> · <code>build_table_header_html</code> / <code>build_table_body_html</code>：表头已有 <code>data-col</code>，给数据行 <code>td</code> 补 <code>data-col</code> 以便实时重排/隐藏；编辑态表头渲染拖拽手柄与 ◀ ▶ ×。</li>
+          <li><code>render.py</code> · <code>build_field_settings_panel_html</code>：不再输出竖列 <code>#fieldList</code>，改为「未显示字段」底部多列 Dock（搜索 + 自动列数网格 + 全部显示），保留 <code>#fieldSettingsPanel</code> 锚点与全部字段 hidden 语义。</li>
+          <li><code>report.py</code> · <code>_FOOTER_GLUE</code>：新增 <code>enterFieldEdit</code> / <code>applyFieldSettings</code> / <code>cancelFieldEdit</code> 等；表头横向拖拽（含边缘自动横滚）、网格点击/拖入、<code>Alt+←/→</code>；应用继续走 <code>buildReportUrl({cols})</code>，不动筛选/排序参数。</li>
+          <li><code>ui_assets.py</code>：新增编辑态表头与 Dock 样式（令牌取 <code>_BASE_CSS</code>）；≤1024px / 粗指针保留 ◀ ▶ 按钮，网格两列。</li>
+        </ul>
+      </div>
+      <div>
+        <h3>验收与契约</h3>
+        <ul class="small">
+          <li>硬性 #25：两种宽度下交互意图一致（拖动排序、点击/拖入显示、× 隐藏、恢复默认、应用），仅承载布局不同。</li>
+          <li>换页后 <code>_swapMain</code> 重初始化幂等，再次进入编辑模式仍可拖拽/搜索/应用。</li>
+          <li>0 列时禁用「应用」并提示；取消严格还原进入编辑前状态；恢复默认 = 全部列默认顺序。</li>
+          <li>同任务同步 <code>tests/test_render.py</code>、<code>tests/test_report.py</code>、<code>scripts/ui-v2/e2e</code> 与 <code>docs/compose/knowledge/06-ui-interactions.md</code>。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+var ALL_COLS = [
+  '订单编号','订单建立时间','买家项目或公司名称','处置溢价率','中标物资货款',
+  '动态物资款（基于出库）','订单物资款','维护费','订单状态','订单流程状态',
+  '材料名称','材料单位','中标数量','订单数量','活动房屋','钢筋','变压器','围挡','空调器'
+];
+var INITIAL_SHOWN = ['订单编号','订单物资款','维护费','订单状态','材料名称','中标数量','活动房屋','钢筋'];
+var CELL_VALUES = {
+  '订单编号':['DD-2026-0001','DD-2026-0002','DD-2026-0003','DD-2026-0004'],
+  '订单建立时间':['2026-11-02','2026-11-05','2026-11-09','2026-11-15'],
+  '买家项目或公司名称':['华东建工集团','中南建设','山河市政','宏远置业'],
+  '处置溢价率':['3.2%','2.8%','4.1%','3.6%'],
+  '中标物资货款':['128,400.00','96,200.00','72,800.00','58,300.00'],
+  '动态物资款（基于出库）':['112,300.00','88,100.00','66,500.00','52,900.00'],
+  '订单物资款':['118,000.00','90,500.00','70,200.00','55,600.00'],
+  '维护费':['2,300.00','1,900.00','1,500.00','1,200.00'],
+  '订单状态':['执行中','已完成','执行中','待发货'],
+  '订单流程状态':['已审批','已归档','审批中','已审批'],
+  '材料名称':['活动房屋','活动房屋','钢筋','钢筋'],
+  '材料单位':['个','个','吨','吨'],
+  '中标数量':['4','6','3.1','2.5'],
+  '订单数量':['4','6','3.1','2.5'],
+  '活动房屋':['4 套','6 套','0','0'],
+  '钢筋':['0','0','3.1 吨','2.5 吨'],
+  '变压器':['1 台','0','0','0'],
+  '围挡':['120 米','80 米','60 米','40 米'],
+  '空调器':['6 台','4 台','2 台','0']
+};
+
+var appliedShown = INITIAL_SHOWN.slice();
+var draftShown = appliedShown.slice();
+var editMode = false;
+var dragState = null;
+var justDragged = false;
+var autoScrollTimer = null;
+var lastDragX = 0;
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function escAttr(s){ return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
+function hiddenCols(){ return ALL_COLS.filter(function(c){ return draftShown.indexOf(c) === -1; }); }
+function isDirty(){ return draftShown.join('\u0001') !== appliedShown.join('\u0001'); }
+
+/* ============ 正常/编辑态表格渲染 ============ */
+function renderTable(){
+  var head = $('theadRow'), body = $('tbody');
+  if (!draftShown.length){
+    $('mockTable').style.display = 'none';
+    $('tableEmpty').style.display = 'block';
+    return;
+  }
+  $('mockTable').style.display = '';
+  $('tableEmpty').style.display = 'none';
+  var h = '';
+  if (editMode){
+    draftShown.forEach(function(c, i){
+      var leftDis = i === 0 ? ' disabled' : '';
+      var rightDis = i === draftShown.length - 1 ? ' disabled' : '';
+      h += '<th class="edit-th" draggable="true" tabindex="0" data-col="' + esc(c) + '">'
+        + '<div class="h-inner">'
+        + '<span class="h-handle" title="左右拖动排序">⠿</span>'
+        + '<span class="h-name" title="' + esc(c) + '">' + esc(c) + '</span>'
+        + '<span class="h-ops">'
+        + '<button type="button" class="iconbtn" title="左移" aria-label="左移 ' + esc(c) + '"' + leftDis + ' onclick="moveCol(event,\'' + escAttr(c) + '\',-1)">◀</button>'
+        + '<button type="button" class="iconbtn" title="右移" aria-label="右移 ' + esc(c) + '"' + rightDis + ' onclick="moveCol(event,\'' + escAttr(c) + '\',1)">▶</button>'
+        + '<button type="button" class="iconbtn danger" title="隐藏该列" aria-label="隐藏 ' + esc(c) + '" onclick="hideCol(event,\'' + escAttr(c) + '\')">×</button>'
+        + '</span></div></th>';
+    });
+  } else {
+    draftShown.forEach(function(c){
+      h += '<th data-col="' + esc(c) + '">' + esc(c) + '<span class="sarr">▲▼</span></th>';
+    });
+  }
+  head.innerHTML = h;
+  var rows = '';
+  for (var r = 0; r < 4; r++){
+    rows += '<tr>' + draftShown.map(function(c){
+      var vals = CELL_VALUES[c] || ['—','—','—','—'];
+      return '<td>' + esc(vals[r]) + '</td>';
+    }).join('') + '</tr>';
+  }
+  body.innerHTML = rows;
+}
+
+/* ============ 编辑态 UI ============ */
+function renderEdit(){
+  if (!editMode) return;
+  renderTable();
+  var hidden = hiddenCols();
+  var q = ($('dockSearch').value || '').trim().toLowerCase();
+  $('dockSearchWrap').classList.toggle('has-val', !!q);
+  $('hiddenCount').textContent = hidden.length;
+  $('editSummary').textContent = '已显示 ' + draftShown.length + ' / 共 ' + ALL_COLS.length + ' 列';
+  $('editDirty').classList.toggle('on', isDirty());
+  $('applyBtn').disabled = draftShown.length === 0;
+  $('showAllBtn').disabled = hidden.length === 0;
+  $('hideAllBtn').disabled = draftShown.length === 0;
+
+  var dock = $('dock');
+  dock.classList.toggle('collapsed', hidden.length === 0 && !q);
+  var matches = hidden.filter(function(c){ return !q || c.toLowerCase().indexOf(q) !== -1; });
+  var html = '';
+  if (!hidden.length){
+    html = '<div class="dock-empty">全部字段已显示，无需添加</div>';
+  } else if (!matches.length){
+    html = '<div class="dock-empty">未显示字段中无匹配「' + esc(q) + '」</div>';
+  } else {
+    matches.forEach(function(c){
+      html += '<div class="chip" draggable="true" data-col="' + esc(c) + '" title="点击加入末尾，或拖到表头指定位置" '
+        + 'onclick="chipClick(event,\'' + escAttr(c) + '\')">'
+        + '<span class="c-handle">⠿</span>'
+        + '<span class="c-name">' + esc(c) + '</span>'
+        + '<span class="c-plus">＋</span></div>';
+    });
+  }
+  $('hiddenGrid').innerHTML = html;
+
+  /* 已显示表头高亮搜索匹配 */
+  var ths = document.querySelectorAll('#theadRow .edit-th');
+  ths.forEach(function(th){
+    var col = th.getAttribute('data-col').toLowerCase();
+    th.classList.toggle('hit', !!q && col.indexOf(q) !== -1);
+  });
+}
+
+function enterEdit(){
+  editMode = true;
+  draftShown = appliedShown.slice();
+  $('dockSearch').value = '';
+  $('modeBanner').classList.add('on');
+  $('editFoot').classList.add('on');
+  $('enterEditBtn').style.display = 'none';
+  $('mockTable').classList.remove('editing-off');
+  renderEdit();
+  setTimeout(function(){ try{ $('dockSearch').focus(); }catch(e){} }, 80);
+}
+function cancelEdit(){
+  draftShown = appliedShown.slice();
+  exitEdit();
+  renderTable();
+}
+function applyEdit(){
+  if (!draftShown.length) return;
+  appliedShown = draftShown.slice();
+  exitEdit();
+  renderTable();
+  flashMsg('字段设置已应用：显示 ' + appliedShown.length + ' 列（仍保留筛选 / 排序参数）');
+}
+function exitEdit(){
+  editMode = false;
+  stopAutoScroll();
+  $('dockSearch').value = '';
+  $('modeBanner').classList.remove('on');
+  $('editFoot').classList.remove('on');
+  $('enterEditBtn').style.display = '';
+  $('dock').classList.add('collapsed');
+  document.querySelectorAll('#theadRow .hit,.drop-before,.drop-after').forEach(function(el){
+    el.classList.remove('hit','drop-before','drop-after');
+  });
+  $('dock').classList.remove('drop-hide');
+}
+function clearDockSearch(){ $('dockSearch').value = ''; renderEdit(); $('dockSearch').focus(); }
+
+function hideCol(ev, col){
+  if (ev) ev.stopPropagation();
+  draftShown = draftShown.filter(function(c){ return c !== col; });
+  renderEdit();
+}
+function addColToEnd(col){
+  if (draftShown.indexOf(col) === -1) draftShown.push(col);
+  renderEdit();
+}
+function chipClick(ev, col){
+  if (justDragged) return;
+  if (ev && ev.target && ev.target.closest && ev.target.closest('.c-handle')) { /* 允许拖拽手柄 */ }
+  addColToEnd(col);
+}
+function moveCol(ev, col, dir){
+  if (ev) ev.stopPropagation();
+  var i = draftShown.indexOf(col), j = i + dir;
+  if (i < 0 || j < 0 || j >= draftShown.length) return;
+  var t = draftShown[i]; draftShown[i] = draftShown[j]; draftShown[j] = t;
+  renderEdit();
+  var th = document.querySelector('#theadRow .edit-th[data-col="' + cssEsc(col) + '"]');
+  if (th) th.scrollIntoView({block:'nearest', inline:'nearest'});
+}
+function showAllHidden(){
+  ALL_COLS.forEach(function(c){ if (draftShown.indexOf(c) === -1) draftShown.push(c); });
+  renderEdit();
+}
+function hideAllCols(){
+  draftShown = [];
+  renderEdit();
+  var inp = $('dockSearch');
+  if (inp) { try { inp.focus(); } catch (e) {} }
+}
+function resetAll(){
+  draftShown = ALL_COLS.slice();
+  renderEdit();
+}
+function cssEsc(s){ return (window.CSS && CSS.escape) ? CSS.escape(s) : String(s).replace(/"/g, '\\"'); }
+
+/* ============ 键盘微调 ============ */
+document.addEventListener('keydown', function(e){
+  if (!editMode) {
+    if (e.key === 'Escape' && $('modeBanner').classList.contains('on')) cancelEdit();
+    return;
+  }
+  if (e.key === 'Escape'){ e.preventDefault(); cancelEdit(); return; }
+  if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+  var th = e.target.closest ? e.target.closest('.edit-th') : null;
+  if (!th) return;
+  e.preventDefault();
+  var col = th.getAttribute('data-col');
+  moveCol(null, col, e.key === 'ArrowLeft' ? -1 : 1);
+  var next = document.querySelector('#theadRow .edit-th[data-col="' + cssEsc(col) + '"]');
+  if (next) next.focus();
+});
+
+/* ============ 拖拽：表头排序 + 跨区隐藏/插入 ============ */
+function clearDropMarks(){
+  document.querySelectorAll('.drop-before,.drop-after').forEach(function(el){
+    el.classList.remove('drop-before','drop-after');
+  });
+  $('dock').classList.remove('drop-hide');
+}
+function stopAutoScroll(){
+  if (autoScrollTimer){ clearInterval(autoScrollTimer); autoScrollTimer = null; }
+}
+function startAutoScroll(){
+  stopAutoScroll();
+  autoScrollTimer = setInterval(function(){
+    if (!dragState) return;
+    var wrap = $('tableWrap');
+    var r = wrap.getBoundingClientRect();
+    if (lastDragX < r.left + 64) wrap.scrollLeft -= 14;
+    else if (lastDragX > r.right - 64) wrap.scrollLeft += 14;
+  }, 30);
+}
+
+var theadRow = $('theadRow');
+theadRow.addEventListener('dragstart', function(e){
+  var th = e.target.closest('.edit-th');
+  if (!th) return;
+  dragState = { col: th.getAttribute('data-col'), from: 'head' };
+  justDragged = true;
+  th.classList.add('dragging');
+  try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragState.col); } catch(err){}
+  startAutoScroll();
+});
+theadRow.addEventListener('dragend', function(e){
+  var th = e.target.closest('.edit-th');
+  if (th) th.classList.remove('dragging');
+  clearDropMarks();
+  dragState = null;
+  stopAutoScroll();
+  setTimeout(function(){ justDragged = false; }, 0);
+});
+theadRow.addEventListener('dragover', function(e){
+  if (!dragState) return;
+  e.preventDefault();
+  lastDragX = e.clientX;
+  clearDropMarks();
+  var th = e.target.closest('.edit-th');
+  if (th){
+    var r = th.getBoundingClientRect();
+    if (e.clientX < r.left + r.width / 2) th.classList.add('drop-before');
+    else th.classList.add('drop-after');
+  }
+});
+theadRow.addEventListener('drop', function(e){
+  if (!dragState) return;
+  e.preventDefault();
+  var col = dragState.col;
+  var th = e.target.closest('.edit-th');
+  if (th){
+    var target = th.getAttribute('data-col');
+    if (target === col){ clearDropMarks(); dragState = null; stopAutoScroll(); justDragged = false; return; }
+    var r = th.getBoundingClientRect();
+    var before = e.clientX < r.left + r.width / 2;
+    draftShown = draftShown.filter(function(c){ return c !== col; });
+    var ti = draftShown.indexOf(target);
+    if (ti < 0) ti = draftShown.length;
+    else if (!before) ti = ti + 1;
+    draftShown.splice(ti, 0, col);
+  } else {
+    if (draftShown.indexOf(col) === -1) {
+      draftShown.push(col);
+    } else if (dragState.from === 'head') {
+      draftShown = draftShown.filter(function(c){ return c !== col; });
+      draftShown.push(col);
+    }
+  }
+  clearDropMarks();
+  dragState = null;
+  stopAutoScroll();
+  justDragged = false;
+  renderEdit();
+});
+
+/* 未显示字段网格拖拽 */
+var hiddenGrid = $('hiddenGrid');
+hiddenGrid.addEventListener('dragstart', function(e){
+  var chip = e.target.closest('.chip');
+  if (!chip) return;
+  dragState = { col: chip.getAttribute('data-col'), from: 'dock' };
+  justDragged = true;
+  chip.style.opacity = '.45';
+  try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragState.col); } catch(err){}
+});
+hiddenGrid.addEventListener('dragend', function(e){
+  var chip = e.target.closest('.chip');
+  if (chip) chip.style.opacity = '';
+  clearDropMarks();
+  dragState = null;
+  setTimeout(function(){ justDragged = false; }, 0);
+});
+hiddenGrid.addEventListener('dragover', function(e){
+  if (!dragState) return;
+  e.preventDefault();
+  lastDragX = e.clientX;
+  if (dragState.from === 'head') $('dock').classList.add('drop-hide');
+});
+hiddenGrid.addEventListener('drop', function(e){
+  if (!dragState) return;
+  e.preventDefault();
+  if (dragState.from === 'head'){
+    var col = dragState.col;
+    draftShown = draftShown.filter(function(c){ return c !== col; });
+  }
+  clearDropMarks();
+  dragState = null;
+  stopAutoScroll();
+  justDragged = false;
+  renderEdit();
+});
+
+/* 拖到空表头区域：追加到末尾 */
+$('tableEmpty').addEventListener('dragover', function(e){
+  if (!dragState) return;
+  e.preventDefault();
+});
+$('tableEmpty').addEventListener('drop', function(e){
+  if (!dragState) return;
+  e.preventDefault();
+  addColToEnd(dragState.col);
+  clearDropMarks();
+  dragState = null;
+  stopAutoScroll();
+  justDragged = false;
+});
+
+/* ============ 设备切换 / 提示 ============ */
+var DEV_NOTES = {
+  pc: 'PC：表头单行就地拖拽排序；未显示字段在底部多列网格展开，无需上下滚动长清单。',
+  wide: '大屏：表头一屏可见更多列；未显示网格每行 8~10 个字段，20~30 个字段通常 2~3 行内全部可见。',
+  mobile: '移动端：同一套表头就地图编辑 + 两列未显示网格；保留 ◀ ▶ 按钮与拖拽/点击，语义与 PC 一致。'
+};
+document.querySelectorAll('.devbtn').forEach(function(b){
+  b.addEventListener('click', function(){
+    document.querySelectorAll('.devbtn').forEach(function(x){ x.setAttribute('aria-pressed', 'false'); });
+    b.setAttribute('aria-pressed', 'true');
+    var d = b.getAttribute('data-dev');
+    $('stage').setAttribute('data-device', d);
+    $('devNote').textContent = DEV_NOTES[d];
+  });
+});
+var flashTimer = null;
+function flashMsg(msg){
+  var el = $('flash');
+  el.textContent = msg;
+  el.classList.add('on');
+  if (flashTimer) clearTimeout(flashTimer);
+  flashTimer = setTimeout(function(){ el.classList.remove('on'); }, 2600);
+}
+
+/* 初始：正常模式渲染 */
+editMode = false;
+draftShown = appliedShown.slice();
+renderTable();
+</script>
+</body>
+</html>

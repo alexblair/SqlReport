@@ -29,28 +29,39 @@ await sleep(1500);
 await send('Page.navigate', { url: BASE + '/report?id=4' }); await sleep(1300);
 
 const TOOLS = `window.__t = {
-  items: () => [...document.querySelectorAll('#fieldList .field-item')],
-  colOf: it => it.querySelector('input[name=col_order]').value,
-  order: () => window.__t.items().map(window.__t.colOf).join(','),
-  checked: () => window.__t.items().map(it => window.__t.colOf(it) + ':' + (it.querySelector('input[type=checkbox]').checked ? '1' : '0')).join(' '),
-  setCheck: (name, on) => { const it = window.__t.items().find(x => window.__t.colOf(x) === name);
-    const cb = it.querySelector('input[type=checkbox]'); cb.checked = on; toggleFieldItem(cb); },
-  openFields: () => openPanel('fieldSettingsPanel'),
+  items: () => [...document.querySelectorAll('#fieldShownWall .field-ws-chip.shown-chip')],
+  colOf: it => it.getAttribute('data-col'),
+  order: () => _fieldWs.shown.join(','),
+  checked: () => _fieldWs.shown.join(','),
+  setCheck: (name, on) => {
+    const visible = _fieldWs.shown.indexOf(name) !== -1;
+    if (on && !visible) {
+      const chip = [...document.querySelectorAll('#fieldHiddenWall .field-ws-chip')]
+        .find(c => c.getAttribute('data-col') === name);
+      if (chip) chip.click(); else { _fieldWs.shown.push(name); fieldEditRenderWorkspace(); }
+    } else if (!on && visible) {
+      _fieldWs.shown = _fieldWs.shown.filter(c => c !== name);
+      fieldEditRenderWorkspace();
+    }
+  },
+  openFields: () => enterFieldEdit(),
   applyFields: () => applyFieldSettings(),
   sortItems: () => [...document.querySelectorAll('#sortList .sort-item')].map(it =>
     it.querySelector('input[name=sort_col]').value + ':' + it.querySelector('input[name=sort_dir]').value).join(','),
   addSort: (col, dir) => { const s = document.getElementById('newSortCol'); s.value = col;
     document.getElementById('newSortDir').value = dir;
     document.querySelector('button[onclick="addSortItem()"]').click(); },
-  hasDrag: () => { const l = document.getElementById('fieldList');
-    return l ? (typeof initDragHandlers === 'function') : 'no-list'; },
+  hasDrag: () => document.querySelectorAll('#fieldShownWall .field-ws-chip').length
+    ? (typeof initDragHandlers === 'function') : 'no-workspace',
 };`;
 
 const SNAP = `(async()=>({
   url: location.search,
-  tableCols: [...document.querySelectorAll('.qf-row td')].map(td=>td.dataset.col).join(','),
-  fieldListCount: document.querySelectorAll('#fieldList').length,
-  fieldItems: document.querySelectorAll('#fieldList .field-item').length,
+  tableCols: [...document.querySelectorAll('#reportDataTableWrap tr:first-child th[data-col]')]
+    .filter(th => th.style.display !== 'none').map(td=>td.dataset.col).join(','),
+  fieldWorkspaceVisible: (()=>{const p=document.getElementById('fieldSettingsPanel');return p?getComputedStyle(p).display:'none'})(),
+  shownCards: document.querySelectorAll('#fieldShownWall .field-ws-chip.shown-chip').length,
+  hiddenChips: document.querySelectorAll('#fieldHiddenWall .field-ws-chip.hidden-chip').length,
   sortListCount: document.querySelectorAll('#sortList').length,
   sortItems: document.querySelectorAll('#sortList .sort-item').length,
   fnApplySort: typeof applySortSettings, fnApplyFields: typeof applyFieldSettings,

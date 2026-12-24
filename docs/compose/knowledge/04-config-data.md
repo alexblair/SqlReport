@@ -24,6 +24,10 @@ POST form → config.handle_* / handle_request
 | `api_endpoints` | add/get_by_path/update/delete；`delete_api_endpoints_by_report`；静态缓存失效 |
 | `api_keys` | list/add/delete/set_enabled |
 | `report_schedules` + `schedule_reports` | upsert/get_due/mark_result/set_enabled/delete；`get_schedule_reports` |
+| `report_presets` | `list_report_presets`/`get_report_preset`/`add_report_preset`/`rename_report_preset`/`delete_report_preset`/`delete_report_presets_by_report`/`delete_report_presets_by_ids`；同报表别名唯一、删报表级联 |
+| `quality_settings` / `quality_rules` / `quality_rule_reports` | 全局检测默认值（代码兜底 + UI 可改）；规则范围 all/category/reports；删报表清理绑定 |
+| `connection_pools` 质量字段 | `quality_use_default` + 三项自定义阈值；默认模式动态读取全局，不复制快照 |
+| `report_schedules` 质量字段 | `task_type`（report/quality）+ `quality_rule_id`；质量任务不绑报表 |
 
 **双引擎**：
 
@@ -33,9 +37,9 @@ POST form → config.handle_* / handle_request
 - **MySQL 1093**：`DELETE`/`UPDATE` 的**目标表不得出现在子查询 FROM 中**（MySQL 8.0 解析期即报错，与数据无关）；须派生表包装 `SELECT id FROM (SELECT … FROM 目标表 …) AS x`。SQLite 允许自引用 → 单测会绿、线上删报表必挂（2026-10-10 事故）
 
 **迁移**：`init_db` → 引擎 DDL → `_init_sqlite_migrations` / `_init_sqlite` 对应迁移号幂等。  
-迁移 14/15：api_keys 多 Key、smart_quote_flags；16：schedules；17：任务多绑定改造；18：connection_pools 旧内联代理列；19：建 `proxies` 表 + `connection_pools.proxy_id`，旧内联代理按配置去重迁入并回填绑定（无效旧配置降级 proxy_enabled=0）。均 SQLite/MySQL 双方幂等。
+迁移 14/15：api_keys 多 Key、smart_quote_flags；16：schedules；17：任务多绑定改造；18：connection_pools 旧内联代理列；19：建 `proxies` 表 + `connection_pools.proxy_id`，旧内联代理按配置去重迁入并回填绑定（无效旧配置降级 proxy_enabled=0）；20：建 `report_presets` 表（规则预设，`result_index` 关联子表格）；21：质量检测表/连接池阈值覆盖/调度任务类型。均 SQLite/MySQL 双方幂等；**检测结果文件存 `quality-results/`（不进库）**。
 
-**级联**：删报表应用层级联端点+静态缓存+调度绑定（**不依赖 SQLite FK**）；孤儿任务清理 `delete_schedules_by_report` 须遵上「MySQL 1093」（单删/批量删均走此路径，异常未捕获时页面 500）。  
+**级联**：删报表应用层级联端点+静态缓存+调度绑定+规则预设（**不依赖 SQLite FK**）；孤儿任务清理 `delete_schedules_by_report` 须遵上「MySQL 1093」（单删/批量删均走此路径，异常未捕获时页面 500）。  
 `delete_pool` 先将报表 `pool_id` 置 NULL。  
 `_UNSET` 哨兵：update 显式 NULL vs 不更新。
 
@@ -54,6 +58,7 @@ POST form → config.handle_* / handle_request
 - 池测试：`POST /config/pools/test` 不落库；**密码留空=沿用**
 - memo/description：fetch POST preview（`needs_db=False`）
 - 改用户密码/名 → `remove_sessions_for_user`；**禁止删当前登录用户**
+- 池质量阈值（2026-12-24）：`/config/pools` 表单「使用全局默认值 / 自定义值」；默认动态读 `quality_settings`，切回默认只改 `quality_use_default=1`；旧库缺列时默认模式跳过写回（测试兼容）。「检测连接耗时」走 `POST /config/pools/test-latency`（连续 3 次新建连接、不查询，返回最短/平均耗时，AJAX JSON），供调整连接慢阈值参考。质量运行记录支持勾选/全选/全不选/批量删除（`POST /quality/runs/delete`，`quality_store.delete_runs`，运行中跳过）；创建运行即预写全部报表 `pending` 明细，逐项更新为 `running`/结果，`GET /quality/run/status` 提供局部刷新 JSON；运行 meta 保存 `source_report_id`，运行详情提供返回原报表、显式「重新检测」与质量检测入口；报表页「质量检测」为 GET 链接进入 `/quality/report?id=N`（只读查看最近结果/历史，不自动触发检测），仅显式点击「开始检测/重新检测」才 POST `/quality/run`；单报表发起的运行记录 `source_report_id`，运行详情保留「返回报表」入口与面包屑；清理历史数据输入 0=全部删除（负数拒绝），自动清理仍仅在 `retention_days>0` 时触发
 - 复制报表**不继承**调度绑定
 - 含写 SQL 才显示 `allow_write`；新建默认 0
 - checkbox：hidden 0 + checkbox 1，取最后值

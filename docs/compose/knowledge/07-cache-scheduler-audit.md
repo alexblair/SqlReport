@@ -33,6 +33,7 @@
 - `get_scheduler_config`：`enable` 默认 false、`tick_seconds=10`、`workers=2`  
 - 生命周期：`start_scheduler_from_config` / `shutdown_scheduler` / `get_scheduler` / `trigger_manual`  
 - 任务=DB 行：`upsert_schedule` + `schedule_reports`；管理页 `/config/scheduler`  
+- 任务类型（2026-12-24）：`task_type=quality` + `quality_rule_id` 复用同一调度循环，`_execute_schedule` 分支调用 `quality_check.execute_rule_sync`；不绑定报表、不要求 `schedule_reports`  
 - 类型：interval / daily（`compute_next_run`）  
 - **排除规则**（静默窗口）：叶子 `dow/tod/date/date_range`，`AND/OR` + **`children`**（大写 op，**≠ nested_filter 的 conditions**）  
 - `evaluate_exclusions`：解析失败 → **False + warning（按不排除执行）**  
@@ -43,6 +44,7 @@
 - 保活 tick：剩余 TTL < ahead → rebuild + 联动 `rebuild_static_endpoint_file`；**按独立节拍 `_KEEPALIVE_INTERVAL_SECONDS=300` 跑**（曾随 tick_seconds=30 每轮全量扫，`_next_keepalive_at` 是死字段；B4-1 修）；连接必须 try/finally 包住（曾无外壳，SELECT 抛异常即泄漏）
 - 静态超期扫描 tick：`_STATIC_SWEEP_INTERVAL_SECONDS=300`，`_maybe_run_static_cache_sweep` → `run_static_cache_sweep`；删超期静态文件让 NGINX 回源触发惰性重建（与保活「覆盖写回、延寿」互补）；`log_type=scheduler`、`action=expire_static_cache`
 - 审计：`log_type=scheduler`；任务级开关默认关  
+- 质量检测（2026-12-24）：`quality_check` 按语句/子表计时；主动检测用全新连接、不读写缓存、事务回滚（不设 SESSION READ ONLY，防 1792 误杀会话语句），含 `write` 语句报表整份跳过不执行；写报表在 `execute_report` 真实用户执行时逐语句记录（`force_rebuild`/预览不记）；运行先写全部 `pending` 明细，详情页轮询 `/quality/run/status` 局部更新并保留展开态，完成后显示「本次检测已完成」；结果 JSON 文件存 `quality-results/`，`retention_days` 自动/手动清理  
 - **任务永久停摆**（曾：`_run_schedule` 的取连接在 `try:` **之外**，抛异常时 `finally` 不执行 → `sid` 永留 `_running` → 每轮 `run_tick` 都 `continue` 跳过且无告警；B4-2 修，取连接移入 try + `conn=None` 判空关闭）  
 - worker **自建配置库连接**  
 - 页面 `refresh_cache`：主动失效 L1/Redis/该报表静态 API（与保活先算后换不同）

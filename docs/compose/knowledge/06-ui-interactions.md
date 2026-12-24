@@ -4,8 +4,8 @@
 
 ## 单一来源与设计令牌（必须）
 
-- **设计令牌唯一来源 = `render.py` 的 `_BASE_CSS: :root`**（色板 / 字阶 11·12·13·14·16·18·22·28 / 间距 4px 栅格 / 圆角 / 阴影 / 焦点圈）。页面与分卷**不得另起颜色、间距取值**；颜色、背景、边框、字体、内外边距、尺寸、阴影、透明度一律走 class/令牌，`style="…"` 只允许 display/visibility/gap/flex/align/text-align/overflow 等布局行为性声明。
-- 视觉只在两层：`render._BASE_CSS`（令牌 + 基座 + 登录页）+ `render._COMMON_CSS`（页壳/组件/页面级规则）——二者**字面量已外移到 `ui_assets.py`**（B9-1），`render._X` 是兼容名。`report._CSS` / `config._CONFIG_EXTRA_CSS` / `config._REPORTS_EXTRA_CSS` / server 登录页与错误页内联样式均为同名空常量（仅兼容引用）。局部样式走 `render_page_header(extra_css=...)`，**不要改 `_COMMON_CSS` 塞局部样式**。
+- **设计令牌唯一来源 = `render.py` 的 `_BASE_CSS: :root`**（色板/字阶/4px 间距/圆角/阴影/焦点圈）。页面与分卷**不得另起颜色、间距**；颜色、背景、边框、字体、边距、尺寸、阴影、透明度一律走 class/令牌，`style="…"` 只允许 display/visibility/gap/flex/align/text-align/overflow 等行为性声明。
+- 视觉只在两层：`render._BASE_CSS`（令牌+基座+登录页）+ `render._COMMON_CSS`（页壳/组件/页面级规则），字面量已外移到 `ui_assets.py`（B9-1），`render._X` 为兼容名。`report._CSS` / `config._CONFIG_EXTRA_CSS` / `config._REPORTS_EXTRA_CSS` / server 登录与错误页内联样式均为空常量；局部样式走 `render_page_header(extra_css=...)`，**不要改 `_COMMON_CSS`**。
 - **公共 CSS/JS 用内容 hash 版本锁目录**：`ensure_common_assets()` 写 `static/vendor/self@{sha8}/common.css|js`，hash = `sha256(CSS+"\n;;;"+JS)` 前 8 位；`/static/vendor/` 直出 + `immutable`。外链 URL 另有进程级缓存 `_COMMON_ASSET_URLS`：改了 `ui_assets.py`/`render.py`/`report.py`/`config.py`/`config_pages/` 必须**重启服务再验**，否则仍指旧 hash 目录。
 - **`render.py` 有模块级 `logger`**（`logging.getLogger(__name__)`）：`_get_common_asset_urls` 写盘失败必须 `logger.exception` 留痕——失败会把 `("", "")` 哨兵**永久缓存**，之后每页内联约 100KB 且永不重试（曾静默无信号，B6-5）。**禁止**在模块级调 `basicConfig`（`setup_logging` 之前 render 就可能被 import）。
 - **HTML 响应必须 `Cache-Control: no-store`**：页脚脚本内联在 HTML 里，不设禁缓存时用户标签页可能长期执行旧脚本（症状「修复上线了但用户那儿还是坏的」）。
@@ -16,13 +16,14 @@
 
 ## 统一 UI 体系（必须复用）
 
-- 页面骨架：`render_page_header(...)` + 区块 `build_*` + `render_page_footer()`。表格/分页/筛选条/排序面板/字段设置/确认删除等已有 `build_*`，**新页面只拼装，不新写一套 class/布局/第二份 CSS**。
+- 页面骨架：`render_page_header(...)` + 区块 `build_*` + `render_page_footer()`。表格/分页/筛选条/面板等已有 `build_*`，**新页面只拼装，不新写一套 class/布局/第二份 CSS**。
 - 报表页不再内联 `_COMMON_JS`：页面胶水经 `render_page_footer(extra_js=...)` defer 追加（`report._FOOTER_GLUE`：字段/排序面板、导出对话框、触屏筛选、`openPanel`/`gotoTab` 等）。
 - 交互初始化统一走 `initPage()` / `initReportPage()`（DOMContentLoaded 与每次无刷新换页后重跑，**须幂等**）；页面级脚本一律用 `onReady(fn)`，不用裸 `DOMContentLoaded`。
 - 危险操作统一 `confirm`（文案模板：动词 + 对象 + 影响范围）；品牌统一 **SqlReport**（branding 前缀仍只改 `<title>`）。
 - **切换上下文类操作（如 API 关联报表）**：`confirm` 写明会丢失的配置 + 未保存不落库 → GET 重载初始化；**切换动作禁止写库**，保存才落盘（详见 05 卷「管理 UI」）。
 - 测试会把 vendor 根重定向到临时目录（`tests/_bootstrap.py`），**勿依赖真实 `static/vendor/self@*` 路径断言**。
-- **嵌套条件行**：复制一行深拷贝追加同组末尾（E2E `nested-copy-row-check.mjs`）；值帮助见 03 卷（E2E `nested-help-check.mjs`）；空规则点应用=无操作（E2E `nested-empty-apply-check.mjs`）。
+- **嵌套条件行**：复制行深拷贝追加同组末尾、值帮助见 03 卷、空规则应用=无操作（E2E 见 `scripts/ui-v2/e2e/`）。
+- 质量检测：`/quality` 四页签；`details` 展开子表；池 radio+耗时；写报表禁用；只读看结果，显式按钮才触发。
 
 ## UI / 视觉 / 交互任务流程（硬性 #17）
 
@@ -35,7 +36,7 @@
 | ③ 实施 | **严格按已确认的 HTML/确认结论**落到 `render_page_header` + `build_*` + `extra_css` | 随意发挥、擅自改布局/文案/交互，与确认稿不一致 |
 | ④ 一致性 | 确认稿与生产都复用 `_BASE_CSS`/`_COMMON_CSS`/`_COMMON_JS` 与既有 `build_*` 形态 | 把外部草稿或一次性混乱 DOM/CSS 直接拷进生产 |
 
-- 确认稿放 **`docs/compose/spec/` 同目录**，**不进 `static/`**（过程素材，不直出）；路径同样禁写死主目录。先例：`docs/compose/spec/ui-redesign-prototype.html`。
+- 确认稿放 **`docs/compose/spec/` 同目录**，**不进 `static/`**；路径同样禁写死主目录。先例：`docs/compose/spec/ui-redesign-prototype.html`。
 - 确认稿要可交互、结构按既有 `build_*` 示意（勿嵌套 form、勿发明新 class）；实现仍以 `render` 单一来源拼装，**不是**原样粘贴 HTML。
 - 收尾自检：确认要点（布局/文案/交互/状态）在实现中一一对应、无交付与确认不符；无混乱 DOM/CSS 直塞；本卷与必要的 `tests/test_render.py` 结构用例同步。
 
@@ -88,28 +89,26 @@
 | **同一事故复发：8 处内联处理器仍是裸插值** | 2026-09-30 只修了删除按钮一个点，没变成规则；`toggleFilterInput` 的入参直接派生自**用户写的 SQL 列名** | `TestInlineHandlerArgEscaping`（`render.js_arg` 单点原语 + 全生产模块扫描） |
 | **换页后页面级脚本静默不执行** | 换页重放门禁的扫描范围被硬编码成 `(render, report, config)`，`config_pages/*` 与 `ui_assets.py` 全在射程外 | 扫描范围改 `_ui_source_files()` **自动发现**（含 `config_pages/*.py`）；**新增模块/配置页自动入射程** |
 
-**已评估并否决的改造（勿重做）**：
-
-- ❌ **内联 `on*` 改事件委托**：`innerHTML` 存活 + `_reinitAfterSwap` 已兜底；改委托动拖拽高风险区，收益不足。
-- ❌ **类名全量迁 `data-*`**：已有 3 道门禁覆盖，1470 行 CSS churn 不值；`ALLOW`/`ALIASES` 已分离。
-- ❌ **`addEventListener` 守卫门禁**：误报 92%。
+**已否决（勿重做）**：❌内联 `on*` 改委托（拖拽高风险）；❌类名全量迁 `data-*`（3 门禁已覆盖）；❌`addEventListener` 守卫门禁（误报 92%）。
 
 ## 其他硬约定（压缩；组件/页面/DOM 细节见 `render.py`，codegraph 可查符号）
 
 - **列宽体系**：宽表用 `table.table-fixed` + `<colgroup>`（`col.c-check/c-name/c-sql/c-cfg/c-pool/c-memo/c-path/c-api/c-ops`）；无 colgroup 的表保留「第 2 列 ≥156px」兜底（历史事故：清理内联 `width` 后名称列被压成一字一行）。**10 列表格已废弃**
 - **class 不得撞名**：`.sql-head` 是「SQL 列表头」钩子，曾被挪用为代码工具条致表头错乱；代码面工具条统一用 `.code-head`。
-- **动态类必须有样式**：JS 运行时切换的 `.hidden`/`.show`/`.fading-out`/`.row-highlight`/`.btn.loading`/`.filter-input-touch`/`query-loading-overlay.show` 必须在公共层定义（遮罩默认 `display:none`，仅 `.show` 显示）；由 JS 切 class 的组件（`.side-panel`/`.modal`）基础态必须隐藏。
+- **动态类必须有样式**：JS 切换的 `.hidden`/`.show`/`.fading-out`/`.row-highlight`/`.btn.loading`/`.filter-input-touch`/`query-loading-overlay.show` 须在公共层定义（遮罩默认 `display:none`，仅 `.show` 显示；`.side-panel`/`.modal` 基础态隐藏）。
 - 代理集中页 `/config/proxies`；连接池表单 `.hidden` 切 `#pool-proxy-fields` + 下拉选代理（04 卷）。
 - **侧栏收缩三态记忆**：`sqlreport_sidebar_collapsed` 无值=默认、1=收起、0=展开；改语义须同步 `_SIDEBAR_BOOTSTRAP_JS`/`sbStoreWrite`/`_COMMON_CSS` 三处；读写异常 `showFlashWarn` 明示。
-- **报表卡片的写状态三态**（2026-10-13）：徽标 =「SQL 含写」×「allow_write」的组合，**不是** allow_write 单值——纯读无标 / 含写拒绝=黄「禁止写」/ 含写放行=红「写操作」（`report.render_report_selector._badge`）。旧实现 `if not allow_write` 误挂红标（用户噪音）。
+- **报表卡片写状态三态**：徽标 =「SQL 含写」×「allow_write」，非 allow_write 单值——纯读无标 / 含写拒绝=黄「禁止写」/ 含写放行=红「写操作」（`report.render_report_selector._badge`）；旧实现误挂红标。
 - **执行失败错误引导**（2026-10-19）：统一走 `report.render_sql_error_section` 三段式 + 正文【编辑】链接 + 右侧「编辑报表」按钮（`target=_blank`）；文案字典 `report._ERROR_GUIDES`——**新增错误类型就加词条**（用户不懂程序）；`report_id<=0` 预览不出口。样式在 `_COMMON_CSS`，禁页面级补丁。
 - **树/列表行的点击语义（交互统一，2026-10-12）**：一次点击只能有一件事。折叠必须归**独立箭头**（`.cat-expand` / `[data-chevron]`），行点击做本树主职责（`/config/reports` 左树 = `catTreeLocate` 滚动定位 + `.row-highlight` 高亮；报表中心 `#rc-tree` = 筛选/选中）。新增树组件须同时提供：行级主行为 + 独立展开箭头。
-- **`/config/reports` 左栏树（方案 A，2026-11-16）**：桌面拖拽 `.split-resizable`（220–420px，记忆宽度）；12px/级、3级封顶 `.kids.cap`，深层 `.cat.deep` 路径行+两行名；操作收敛 `⋯`。**PC 右栏独立滚动**（分栏=视口剩余，`.split-main` 自滚），行定位只滚该容器、禁 `scrollIntoView`；`≤1024px`/coarse 回退整页 + `#cat-sheet-open` 全树弹层。**PC↔移动端意图必须一致（硬性 #25）**：差异只允许承载方式（滚动容器/弹层）；**弹层树须连 `.tree` 根复制**，只拷 `innerHTML` 丢作用域→折叠/缩进/行布局全失效。详 spec `2026-11-16-report-tree-resizable-design.md`。
+- **`/config/reports` 左栏树（方案 A，2026-11-16）**：桌面拖拽 `.split-resizable`（220–420px 记忆）；12px/级 3级封顶，深层路径行+两行名，操作收敛 `⋯`。**PC 右栏独立滚动**（`.split-main` 自滚），行定位只滚该容器、禁 `scrollIntoView`；`≤1024px`/coarse 回退整页 + `#cat-sheet-open` 全树弹层。**PC↔移动端意图一致（#25）**：差异只允许承载；**弹层树须连 `.tree` 根复制**（只拷 `innerHTML` 丢作用域）。详 spec `docs/compose/spec/2026-11-16-report-tree-resizable-design.md`。
+- **字段设置（2026-12-24 v3）**：独立工作区整屏切换；已显示列卡片带序号+列名+首行数据，可拖动/◀▶排序/×隐藏；未显示字段 flex-wrap 字段墙（搜索/点击/拖入），含全部隐藏/全部显示/恢复默认/取消/应用；移动端单列卡片/两列网格；应用走 `buildReportUrl({cols})`。
 - **`buildReportUrl(overrides)`**：报表页 URL 唯一构造，显式处理 id/page_size/result/sort/dir/cols，其余参数（`nested_filter`、`sql_query`、`f_*`、`op_*`）一律透传。
+- **规则预设**：卡=保存+列表（应用/行内改名/单个或勾选批量删）；保存/改/删异步 JSON 不改页面/规则，仅应用302替换规则；`report_presets.result_index` 关联子表格，多结果集 JSON 含 `result`。
 - **JSON 导出恒 UTF-8**：`export.handle_export` 强制 `charset="utf8"`（含 ZIP 内 json）；面板选 JSON 时字符集置 UTF-8 并禁用，CSV 默认 GBK。镜像控件不带 `name`。
 - **导出「输出到」/「文本标记」三选一**：见 03 导出段。
 - **`_PAGE_HEADER_TEMPLATE.substitute` 两处调用**（`render_page_header`/`render_audit_page`）：新增占位符须两处同步，漏一处即 `KeyError`。
-- 验收脚本自身坑（陈旧 cookie、`.navigate` 清空 `window.*`、选择器想当然、`children` 下标被占位污染、拖自己是 no-op）见 `08-testing-conventions.md` 坑 #22/#28 与「两败必停」。
+- 验收脚本自身坑（陈旧 cookie、`.navigate` 清空 `window.*`、`children` 下标被占位污染、拖自己是 no-op）见 08 卷坑 #22/#28 与「两败必停」。
 
 ## 改 UI 前阅读顺序
 

@@ -34,7 +34,38 @@ _SQL_CREATE_CONNECTION_POOLS = """CREATE TABLE IF NOT EXISTS connection_pools (
     password    TEXT    NOT NULL,
     database    TEXT    NOT NULL,
     proxy_id    INTEGER,
-    sort_order  INTEGER NOT NULL DEFAULT 0, proxy_enabled INTEGER NOT NULL DEFAULT 0, proxy_type TEXT NOT NULL DEFAULT 'http', proxy_host TEXT NOT NULL DEFAULT '', proxy_port INTEGER NOT NULL DEFAULT 0, proxy_user TEXT NOT NULL DEFAULT '', proxy_password TEXT NOT NULL DEFAULT '')"""
+    sort_order  INTEGER NOT NULL DEFAULT 0, proxy_enabled INTEGER NOT NULL DEFAULT 0, proxy_type TEXT NOT NULL DEFAULT 'http', proxy_host TEXT NOT NULL DEFAULT '', proxy_port INTEGER NOT NULL DEFAULT 0, proxy_user TEXT NOT NULL DEFAULT '', proxy_password TEXT NOT NULL DEFAULT '',
+    quality_use_default INTEGER NOT NULL DEFAULT 1,
+    quality_connect_slow_ms INTEGER,
+    quality_exec_slow_ms INTEGER,
+    quality_probe_timeout_sec INTEGER)"""
+
+_SQL_CREATE_QUALITY_SETTINGS = """CREATE TABLE IF NOT EXISTS quality_settings (
+    id INTEGER PRIMARY KEY,
+    connect_slow_ms INTEGER NOT NULL DEFAULT 1000,
+    exec_slow_ms INTEGER NOT NULL DEFAULT 3000,
+    probe_timeout_sec INTEGER NOT NULL DEFAULT 60,
+    max_concurrency INTEGER NOT NULL DEFAULT 1,
+    retention_days INTEGER NOT NULL DEFAULT 90,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    updated_by TEXT NOT NULL DEFAULT ''
+)"""
+
+_SQL_CREATE_QUALITY_RULES = """CREATE TABLE IF NOT EXISTS quality_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    scope_type TEXT NOT NULL DEFAULT 'all',
+    category_id INTEGER,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+)"""
+
+_SQL_CREATE_QUALITY_RULE_REPORTS = """CREATE TABLE IF NOT EXISTS quality_rule_reports (
+    rule_id INTEGER NOT NULL,
+    report_id INTEGER NOT NULL,
+    PRIMARY KEY (rule_id, report_id)
+)"""
 
 _SQL_CREATE_PROXIES = """CREATE TABLE IF NOT EXISTS proxies (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -86,6 +117,18 @@ _SQL_CREATE_SESSIONS = """CREATE TABLE IF NOT EXISTS sessions (
     token      TEXT PRIMARY KEY,
     username   TEXT NOT NULL,
     created_at REAL NOT NULL
+)"""
+
+_SQL_CREATE_REPORT_PRESETS = """CREATE TABLE IF NOT EXISTS report_presets (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    report_id    INTEGER NOT NULL,
+    name         TEXT    NOT NULL,
+    rules_json   TEXT    NOT NULL,
+    result_index INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+    updated_at   TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+    UNIQUE (report_id, name),
+    FOREIGN KEY (report_id) REFERENCES report_configs(id) ON DELETE CASCADE
 )"""
 
 _SQL_CREATE_API_ENDPOINTS = """CREATE TABLE IF NOT EXISTS api_endpoints (
@@ -171,8 +214,12 @@ def init_test_db(conn: sqlite3.Connection) -> None:
     conn.execute(_SQL_CREATE_REPORT_CATEGORIES)
     conn.execute(_SQL_CREATE_REPORT_CONFIGS)
     conn.execute(_SQL_CREATE_SESSIONS)
+    conn.execute(_SQL_CREATE_REPORT_PRESETS)
     conn.execute(_SQL_CREATE_API_ENDPOINTS)
     conn.execute(_SQL_CREATE_API_KEYS)
+    conn.execute(_SQL_CREATE_QUALITY_SETTINGS)
+    conn.execute(_SQL_CREATE_QUALITY_RULES)
+    conn.execute(_SQL_CREATE_QUALITY_RULE_REPORTS)
     conn.commit()
 
 

@@ -199,6 +199,18 @@ _SQLITE_SCHEMA = """
         created_at REAL NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS report_presets (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        report_id    INTEGER NOT NULL,
+        name         TEXT    NOT NULL,
+        rules_json   TEXT    NOT NULL,
+        result_index INTEGER NOT NULL DEFAULT 0,
+        created_at   TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+        updated_at   TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+        UNIQUE (report_id, name),
+        FOREIGN KEY (report_id) REFERENCES report_configs(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS api_endpoints (
         id               INTEGER PRIMARY KEY AUTOINCREMENT,
         report_id        INTEGER NOT NULL,
@@ -303,6 +315,18 @@ _MYSQL_SCHEMA = """
         token      VARCHAR(255) PRIMARY KEY,
         username   VARCHAR(255) NOT NULL,
         created_at DOUBLE NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+    CREATE TABLE IF NOT EXISTS report_presets (
+        id           INTEGER AUTO_INCREMENT PRIMARY KEY,
+        report_id    INTEGER NOT NULL,
+        name         VARCHAR(255) NOT NULL,
+        rules_json   MEDIUMTEXT NOT NULL,
+        result_index INTEGER NOT NULL DEFAULT 0,
+        created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_report_presets_report_name (report_id, name),
+        FOREIGN KEY (report_id) REFERENCES report_configs(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
     CREATE TABLE IF NOT EXISTS api_endpoints (
@@ -934,6 +958,71 @@ def _init_sqlite_migrations(conn) -> None:
     except Exception:
         conn.rollback()
         logging.exception("迁移 19（集中代理配置表）失败，已回滚")
+    # ---- 迁移 20：报表规则预设表（report_presets）----
+    try:
+        conn.execute("""CREATE TABLE IF NOT EXISTS report_presets (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            report_id    INTEGER NOT NULL,
+            name         TEXT    NOT NULL,
+            rules_json   TEXT    NOT NULL,
+            result_index INTEGER NOT NULL DEFAULT 0,
+            created_at   TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+            updated_at   TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+            UNIQUE (report_id, name),
+            FOREIGN KEY (report_id) REFERENCES report_configs(id) ON DELETE CASCADE
+        )""")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        logging.exception("迁移 20（报表规则预设表）失败，已回滚")
+    # ---- 迁移 21：报表质量检测（设置/规则/连接池阈值/调度任务类型）----
+    try:
+        conn.execute("""CREATE TABLE IF NOT EXISTS quality_settings (
+            id                  INTEGER PRIMARY KEY,
+            connect_slow_ms     INTEGER NOT NULL DEFAULT 1000,
+            exec_slow_ms        INTEGER NOT NULL DEFAULT 3000,
+            probe_timeout_sec   INTEGER NOT NULL DEFAULT 60,
+            max_concurrency     INTEGER NOT NULL DEFAULT 1,
+            retention_days      INTEGER NOT NULL DEFAULT 90,
+            updated_at          TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+            updated_by          TEXT NOT NULL DEFAULT ''
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS quality_rules (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            name        TEXT    UNIQUE NOT NULL,
+            scope_type  TEXT    NOT NULL DEFAULT 'all',
+            category_id INTEGER,
+            enabled     INTEGER NOT NULL DEFAULT 1,
+            created_at  TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+            updated_at  TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS quality_rule_reports (
+            rule_id   INTEGER NOT NULL,
+            report_id INTEGER NOT NULL,
+            PRIMARY KEY (rule_id, report_id)
+        )""")
+        cursor = conn.execute("PRAGMA table_info(connection_pools)")
+        pool_cols = {row[1] for row in cursor.fetchall()}
+        for col_name, col_ddl in (
+                ("quality_use_default", "INTEGER NOT NULL DEFAULT 1"),
+                ("quality_connect_slow_ms", "INTEGER"),
+                ("quality_exec_slow_ms", "INTEGER"),
+                ("quality_probe_timeout_sec", "INTEGER")):
+            if col_name not in pool_cols:
+                conn.execute(
+                    f"ALTER TABLE connection_pools ADD COLUMN {col_name} {col_ddl}")
+        cursor = conn.execute("PRAGMA table_info(report_schedules)")
+        sched_cols = {row[1] for row in cursor.fetchall()}
+        if "task_type" not in sched_cols:
+            conn.execute(
+                "ALTER TABLE report_schedules ADD COLUMN task_type TEXT NOT NULL DEFAULT 'report'")
+        if "quality_rule_id" not in sched_cols:
+            conn.execute(
+                "ALTER TABLE report_schedules ADD COLUMN quality_rule_id INTEGER")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        logging.exception("迁移 21（报表质量检测）失败，已回滚")
     # ---- 预留：后续批次 ADD COLUMN 幂等段写于此（同一迁移批次）----
 
 
@@ -1392,6 +1481,78 @@ def _init_mysql_migrations(conn) -> None:
     except Exception:
         conn.rollback()
         logging.exception("迁移 19（集中代理配置表）失败，已回滚")
+    # ---- 迁移 20：报表规则预设表（report_presets）----
+    try:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS report_presets ("
+            "id INTEGER AUTO_INCREMENT PRIMARY KEY, "
+            "report_id INTEGER NOT NULL, "
+            "name VARCHAR(255) NOT NULL, "
+            "rules_json MEDIUMTEXT NOT NULL, "
+            "result_index INTEGER NOT NULL DEFAULT 0, "
+            "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+            "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP "
+            "ON UPDATE CURRENT_TIMESTAMP, "
+            "UNIQUE KEY uq_report_presets_report_name (report_id, name), "
+            "FOREIGN KEY (report_id) REFERENCES report_configs(id) "
+            "ON DELETE CASCADE"
+            ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        logging.exception("迁移 20（报表规则预设表）失败，已回滚")
+    # ---- 迁移 21：报表质量检测（设置/规则/连接池阈值/调度任务类型）----
+    try:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS quality_settings ("
+            "id INTEGER PRIMARY KEY, "
+            "connect_slow_ms INTEGER NOT NULL DEFAULT 1000, "
+            "exec_slow_ms INTEGER NOT NULL DEFAULT 3000, "
+            "probe_timeout_sec INTEGER NOT NULL DEFAULT 60, "
+            "max_concurrency INTEGER NOT NULL DEFAULT 1, "
+            "retention_days INTEGER NOT NULL DEFAULT 90, "
+            "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+            "updated_by VARCHAR(255) NOT NULL DEFAULT ''"
+            ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS quality_rules ("
+            "id INTEGER AUTO_INCREMENT PRIMARY KEY, "
+            "name VARCHAR(255) UNIQUE NOT NULL, "
+            "scope_type VARCHAR(16) NOT NULL DEFAULT 'all', "
+            "category_id INTEGER NULL, "
+            "enabled TINYINT NOT NULL DEFAULT 1, "
+            "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+            "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP "
+            "ON UPDATE CURRENT_TIMESTAMP"
+            ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS quality_rule_reports ("
+            "rule_id INTEGER NOT NULL, report_id INTEGER NOT NULL, "
+            "PRIMARY KEY (rule_id, report_id)"
+            ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")
+        cursor = conn.execute("SHOW COLUMNS FROM connection_pools")
+        pool_cols = {row[0] for row in cursor.fetchall()}
+        for col_name, col_ddl in (
+                ("quality_use_default", "TINYINT NOT NULL DEFAULT 1"),
+                ("quality_connect_slow_ms", "INTEGER NULL"),
+                ("quality_exec_slow_ms", "INTEGER NULL"),
+                ("quality_probe_timeout_sec", "INTEGER NULL")):
+            if col_name not in pool_cols:
+                conn.execute(
+                    f"ALTER TABLE connection_pools ADD COLUMN {col_name} {col_ddl}")
+        cursor = conn.execute("SHOW COLUMNS FROM report_schedules")
+        sched_cols = {row[0] for row in cursor.fetchall()}
+        if "task_type" not in sched_cols:
+            conn.execute(
+                "ALTER TABLE report_schedules ADD COLUMN task_type "
+                "VARCHAR(16) NOT NULL DEFAULT 'report'")
+        if "quality_rule_id" not in sched_cols:
+            conn.execute(
+                "ALTER TABLE report_schedules ADD COLUMN quality_rule_id INTEGER NULL")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        logging.exception("迁移 21（报表质量检测）失败，已回滚")
     # ---- 预留：后续批次 ADD COLUMN 幂等段写于此（同一迁移批次）----
 
 
@@ -1833,12 +1994,200 @@ def delete_report(conn, report_id: int, session_user=None) -> bool:
     before = get_report(conn, report_id) if session_user else None
     delete_api_endpoints_by_report(conn, report_id)
     delete_schedules_by_report(conn, report_id)
+    delete_report_presets_by_report(conn, report_id)
+    delete_quality_rule_reports_by_report(conn, report_id)
     cur = conn.execute("DELETE FROM report_configs WHERE id=?", (report_id,))
     conn.commit()
     _write_audit_log(session_user, "delete_report", "report", report_id,
                      before.get("name") if before else None,
                      before_value=before)
     return cur.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# 报表规则预设（report_presets，迁移 20）
+# ---------------------------------------------------------------------------
+
+_PRESET_NAME_MAX = 120
+
+
+def list_report_presets(conn, report_id: int) -> list[dict]:
+    """列出某报表的全部规则预设（按保存顺序）。"""
+    rows = conn.execute(
+        "SELECT * FROM report_presets WHERE report_id=? ORDER BY id",
+        (report_id,),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_report_preset(conn, preset_id: int) -> Optional[dict]:
+    """按 id 获取规则预设，不存在返回 None。"""
+    row = conn.execute(
+        "SELECT * FROM report_presets WHERE id=?", (preset_id,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def add_report_preset(conn, report_id: int, name: str, rules_json: str,
+                      result_index: int = 0, session_user=None) -> int:
+    """新增报表规则预设，返回自增 id。
+
+    rules_json 必须是 JSON 对象（与报表页「当前规则」同结构，可含 result
+    字段关联子表格/结果集）。同一报表下别名唯一，重名抛 ValueError。
+    """
+    name = (name or "").strip()
+    if not name:
+        raise ValueError("预设别名不能为空")
+    if len(name) > _PRESET_NAME_MAX:
+        raise ValueError(f"预设别名过长（最多 {_PRESET_NAME_MAX} 个字符）")
+    if not get_report(conn, report_id):
+        raise ValueError("报表不存在")
+    try:
+        rules = json.loads(rules_json or "{}")
+    except (json.JSONDecodeError, TypeError, ValueError):
+        raise ValueError("规则 JSON 格式无效")
+    if not isinstance(rules, dict):
+        raise ValueError("规则 JSON 必须是一个对象")
+    if "result" in rules and rules.get("result") is not None:
+        try:
+            result_index = int(rules.get("result"))
+        except (TypeError, ValueError):
+            result_index = 0
+    else:
+        try:
+            result_index = int(result_index or 0)
+        except (TypeError, ValueError):
+            result_index = 0
+    result_index = max(0, result_index)
+    normalized = json.dumps(rules, ensure_ascii=False)
+    dup = conn.execute(
+        "SELECT id FROM report_presets WHERE report_id=? AND name=?",
+        (report_id, name),
+    ).fetchone()
+    if dup:
+        raise ValueError("预设别名已存在")
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        cur = conn.execute(
+            "INSERT INTO report_presets "
+            "(report_id,name,rules_json,result_index,created_at,updated_at) "
+            "VALUES (?,?,?,?,?,?)",
+            (report_id, name, normalized, result_index, now, now),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        if conn.execute(
+            "SELECT id FROM report_presets WHERE report_id=? AND name=?",
+            (report_id, name),
+        ).fetchone():
+            raise ValueError("预设别名已存在")
+        raise
+    preset_id = cur.lastrowid
+    _write_audit_log(session_user, "create_report_preset", "report_preset",
+                     preset_id, name,
+                     after_value={"report_id": report_id, "name": name,
+                                  "rules_json": normalized,
+                                  "result_index": result_index})
+    return preset_id
+
+
+def rename_report_preset(conn, preset_id: int, new_name: str,
+                         session_user=None) -> bool:
+    """修改预设别名；空/过长/同报表重名抛 ValueError，不存在返回 False。"""
+    new_name = (new_name or "").strip()
+    if not new_name:
+        raise ValueError("预设别名不能为空")
+    if len(new_name) > _PRESET_NAME_MAX:
+        raise ValueError(f"预设别名过长（最多 {_PRESET_NAME_MAX} 个字符）")
+    before = get_report_preset(conn, preset_id)
+    if not before:
+        return False
+    if new_name == before.get("name"):
+        return True
+    dup = conn.execute(
+        "SELECT id FROM report_presets WHERE report_id=? AND name=? AND id<>?",
+        (before.get("report_id"), new_name, preset_id),
+    ).fetchone()
+    if dup:
+        raise ValueError("预设别名已存在")
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        cur = conn.execute(
+            "UPDATE report_presets SET name=?, updated_at=? WHERE id=?",
+            (new_name, now, preset_id),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        if conn.execute(
+            "SELECT id FROM report_presets WHERE report_id=? AND name=? AND id<>?",
+            (before.get("report_id"), new_name, preset_id),
+        ).fetchone():
+            raise ValueError("预设别名已存在")
+        raise
+    if cur.rowcount > 0:
+        _write_audit_log(session_user, "rename_report_preset", "report_preset",
+                         preset_id, new_name,
+                         before_value={"name": before.get("name")},
+                         after_value={"name": new_name})
+    return cur.rowcount > 0
+
+
+def delete_report_preset(conn, preset_id: int, session_user=None) -> bool:
+    """删除预设，返回是否删除到行。"""
+    before = get_report_preset(conn, preset_id)
+    if not before:
+        return False
+    cur = conn.execute("DELETE FROM report_presets WHERE id=?", (preset_id,))
+    conn.commit()
+    if cur.rowcount > 0:
+        _write_audit_log(session_user, "delete_report_preset", "report_preset",
+                         preset_id, before.get("name"), before_value=before)
+    return cur.rowcount > 0
+
+
+def delete_report_presets_by_report(conn, report_id: int) -> int:
+    """删除某报表下的全部规则预设，返回删除行数。
+
+    不自行 commit——事务边界由调用方统一控制（同 delete_schedules_by_report）。
+    """
+    cur = conn.execute(
+        "DELETE FROM report_presets WHERE report_id=?", (report_id,)
+    )
+    return cur.rowcount
+
+
+def delete_report_presets_by_ids(conn, report_id: int,
+                                 preset_ids: list, session_user=None) -> int:
+    """批量删除某报表下指定 id 的规则预设（仅同报表归属项），返回删除行数。"""
+    ids = []
+    for raw in preset_ids or []:
+        try:
+            v = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if v > 0 and v not in ids:
+            ids.append(v)
+    if not ids:
+        return 0
+    placeholders = _placeholders(len(ids))
+    params = [report_id] + ids
+    rows = conn.execute(
+        f"SELECT * FROM report_presets WHERE report_id=? "
+        f"AND id IN ({placeholders})", params
+    ).fetchall()
+    if not rows:
+        return 0
+    cur = conn.execute(
+        f"DELETE FROM report_presets WHERE report_id=? "
+        f"AND id IN ({placeholders})", params
+    )
+    conn.commit()
+    for row in rows:
+        _write_audit_log(session_user, "delete_report_preset", "report_preset",
+                         row["id"], row["name"], before_value=dict(row))
+    return cur.rowcount
 
 
 def move_report(conn, report_id: int, direction: str,
@@ -2575,6 +2924,8 @@ def batch_delete_reports(conn, report_ids: list[int], session_user=None) -> int:
             conn.execute("DELETE FROM api_endpoints WHERE report_id=?", (rid,))
             invalidate_api_static_cache_by_report(conn, rid, endpoints=endpoints)
         delete_schedules_by_report(conn, rid)
+        conn.execute("DELETE FROM report_presets WHERE report_id=?", (rid,))
+        delete_quality_rule_reports_by_report(conn, rid)
         cur = conn.execute("DELETE FROM report_configs WHERE id=?", (rid,))
         if cur.rowcount > 0:
             affected += 1
@@ -2582,6 +2933,350 @@ def batch_delete_reports(conn, report_ids: list[int], session_user=None) -> int:
                              row["name"], before_value=dict(row))
     conn.commit()
     return affected
+
+
+# ---------------------------------------------------------------------------
+# 报表质量检测配置（quality_settings / quality_rules / 连接池阈值覆盖，迁移 21）
+# ---------------------------------------------------------------------------
+
+QUALITY_SETTINGS_DEFAULTS = {
+    "connect_slow_ms": 1000,
+    "exec_slow_ms": 3000,
+    "probe_timeout_sec": 60,
+    "max_concurrency": 1,
+    "retention_days": 90,
+}
+
+
+def _table_columns(conn, table: str) -> set:
+    """读取表列名集合（SQLite PRAGMA / MySQL SHOW COLUMNS），失败返回空集。"""
+    try:
+        rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
+        if rows:
+            return {row[1] for row in rows}
+    except Exception:
+        pass
+    try:
+        rows = conn.execute(f"SHOW COLUMNS FROM {table}").fetchall()
+        return {row[0] for row in rows}
+    except Exception:
+        return set()
+
+
+def get_quality_settings(conn) -> dict:
+    """读取全局质量检测默认设置；缺行/缺列回退代码默认值。"""
+    out = dict(QUALITY_SETTINGS_DEFAULTS)
+    try:
+        row = conn.execute(
+            "SELECT * FROM quality_settings WHERE id=1").fetchone()
+    except Exception:
+        row = None
+    if row is not None:
+        d = dict(row)
+        for key in QUALITY_SETTINGS_DEFAULTS:
+            if d.get(key) is not None:
+                try:
+                    out[key] = int(d[key])
+                except (TypeError, ValueError):
+                    pass
+    return out
+
+
+def update_quality_settings(conn, data: dict, session_user=None) -> dict:
+    """保存全局默认设置（正数校验；retention_days 允许 0=永久保留）。"""
+    cur = get_quality_settings(conn)
+    bounds = {
+        "connect_slow_ms": (1, 86400000),
+        "exec_slow_ms": (1, 86400000),
+        "probe_timeout_sec": (1, 86400),
+        "max_concurrency": (1, 16),
+        "retention_days": (0, 36500),
+    }
+    labels = {
+        "connect_slow_ms": "连接慢阈值",
+        "exec_slow_ms": "运算慢阈值",
+        "probe_timeout_sec": "硬超时",
+        "max_concurrency": "并发数",
+        "retention_days": "保留天数",
+    }
+    vals = {}
+    for key, (lo, hi) in bounds.items():
+        raw = data.get(key, cur.get(key))
+        try:
+            v = int(raw)
+        except (TypeError, ValueError):
+            raise ValueError(f"{labels[key]}必须是整数")
+        if v < lo or v > hi:
+            raise ValueError(f"{labels[key]}超出允许范围（{lo}–{hi}）")
+        vals[key] = v
+    before = dict(cur) if session_user else None
+    exists = False
+    try:
+        exists = conn.execute(
+            "SELECT id FROM quality_settings WHERE id=1").fetchone() is not None
+    except Exception:
+        exists = False
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    user = session_user or ""
+    if exists:
+        conn.execute(
+            "UPDATE quality_settings SET connect_slow_ms=?, exec_slow_ms=?, "
+            "probe_timeout_sec=?, max_concurrency=?, retention_days=?, "
+            "updated_at=?, updated_by=? WHERE id=1",
+            (vals["connect_slow_ms"], vals["exec_slow_ms"],
+             vals["probe_timeout_sec"], vals["max_concurrency"],
+             vals["retention_days"], now, user))
+    else:
+        conn.execute(
+            "INSERT INTO quality_settings (id, connect_slow_ms, exec_slow_ms, "
+            "probe_timeout_sec, max_concurrency, retention_days, updated_at, "
+            "updated_by) VALUES (1,?,?,?,?,?,?,?)",
+            (vals["connect_slow_ms"], vals["exec_slow_ms"],
+             vals["probe_timeout_sec"], vals["max_concurrency"],
+             vals["retention_days"], now, user))
+    conn.commit()
+    _write_audit_log(session_user, "update_quality_settings", "quality", 1,
+                     "质量检测默认设置", before_value=before,
+                     after_value=vals)
+    return vals
+
+
+def get_pool_quality_config(conn, pool_id) -> dict:
+    """返回连接池的质量检测阈值配置（含动态默认值与生效值）。"""
+    defaults = get_quality_settings(conn)
+    use_default = True
+    custom = {"connect_slow_ms": None, "exec_slow_ms": None,
+              "probe_timeout_sec": None}
+    if pool_id is not None:
+        try:
+            row = conn.execute(
+                "SELECT quality_use_default, quality_connect_slow_ms, "
+                "quality_exec_slow_ms, quality_probe_timeout_sec "
+                "FROM connection_pools WHERE id=?", (pool_id,)).fetchone()
+        except Exception:
+            row = None
+        if row is not None:
+            d = dict(row)
+            use_default = int(d.get("quality_use_default", 1) or 0) == 1
+            for key, col in (("connect_slow_ms", "quality_connect_slow_ms"),
+                             ("exec_slow_ms", "quality_exec_slow_ms"),
+                             ("probe_timeout_sec", "quality_probe_timeout_sec")):
+                v = d.get(col)
+                try:
+                    custom[key] = int(v) if v not in (None, "") else None
+                except (TypeError, ValueError):
+                    custom[key] = None
+    effective = dict(defaults)
+    if not use_default:
+        for key in ("connect_slow_ms", "exec_slow_ms", "probe_timeout_sec"):
+            if custom.get(key):
+                effective[key] = custom[key]
+    return {
+        "use_default": use_default,
+        "custom": custom,
+        "defaults": defaults,
+        "effective": effective,
+    }
+
+
+def resolve_quality_thresholds(conn, pool_id=None) -> dict:
+    """生效阈值（动态默认或连接池覆盖），附来源标记。"""
+    cfg = get_pool_quality_config(conn, pool_id)
+    eff = cfg["effective"]
+    return {
+        "connect_slow_ms": int(eff["connect_slow_ms"]),
+        "exec_slow_ms": int(eff["exec_slow_ms"]),
+        "probe_timeout_sec": int(eff["probe_timeout_sec"]),
+        "source": "default" if cfg["use_default"] else "custom",
+        "use_default": cfg["use_default"],
+        "defaults": cfg["defaults"],
+    }
+
+
+def update_pool_quality_config(conn, pool_id: int, use_default: bool,
+                               connect_slow_ms=None, exec_slow_ms=None,
+                               probe_timeout_sec=None) -> bool:
+    """保存连接池质量阈值覆盖；使用默认时保留自定义列值但不生效。"""
+    use_default_i = 1 if use_default else 0
+    vals = [None, None, None]
+    if not use_default_i:
+        for idx, (label, raw) in enumerate((
+                ("连接慢阈值", connect_slow_ms),
+                ("运算慢阈值", exec_slow_ms),
+                ("硬超时", probe_timeout_sec))):
+            try:
+                v = int(raw)
+            except (TypeError, ValueError):
+                raise ValueError(f"使用自定义值时必须填写{label}")
+            if v < 1:
+                raise ValueError(f"{label}必须大于 0")
+            vals[idx] = v
+    pool_cols = _table_columns(conn, "connection_pools")
+    if not {"quality_use_default", "quality_connect_slow_ms",
+            "quality_exec_slow_ms", "quality_probe_timeout_sec"} <= pool_cols:
+        if use_default_i:
+            return True
+        raise ValueError("当前数据库尚未迁移质量检测阈值字段")
+    cur = conn.execute(
+        "UPDATE connection_pools SET quality_use_default=?, "
+        "quality_connect_slow_ms=?, quality_exec_slow_ms=?, "
+        "quality_probe_timeout_sec=? WHERE id=?",
+        (use_default_i, vals[0], vals[1], vals[2], pool_id))
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def _validate_quality_rule_name(conn, name: str, rule_id=None) -> str:
+    name = (name or "").strip()
+    if not name:
+        raise ValueError("规则名称不能为空")
+    if len(name) > 120:
+        raise ValueError("规则名称过长（最多 120 个字符）")
+    try:
+        if rule_id is not None:
+            dup = conn.execute(
+                "SELECT id FROM quality_rules WHERE name=? AND id<>?",
+                (name, rule_id)).fetchone()
+        else:
+            dup = conn.execute(
+                "SELECT id FROM quality_rules WHERE name=?", (name,)).fetchone()
+    except Exception:
+        dup = None
+    if dup is not None:
+        raise ValueError(f"规则名称「{name}」已存在")
+    return name
+
+
+def _sync_quality_rule_reports(conn, rule_id: int, report_ids) -> None:
+    conn.execute("DELETE FROM quality_rule_reports WHERE rule_id=?", (rule_id,))
+    seen = []
+    for raw in report_ids or []:
+        try:
+            rid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if rid > 0 and rid not in seen:
+            seen.append(rid)
+    for rid in seen:
+        conn.execute(
+            "INSERT INTO quality_rule_reports (rule_id, report_id) VALUES (?,?)",
+            (rule_id, rid))
+
+
+def get_quality_rule_report_ids(conn, rule_id: int) -> list[int]:
+    try:
+        rows = conn.execute(
+            "SELECT report_id FROM quality_rule_reports WHERE rule_id=? "
+            "ORDER BY report_id", (rule_id,)).fetchall()
+        return [int(r["report_id"]) for r in rows]
+    except Exception:
+        return []
+
+
+def get_quality_rules(conn) -> list[dict]:
+    try:
+        rows = conn.execute(
+            "SELECT * FROM quality_rules ORDER BY id").fetchall()
+    except Exception:
+        return []
+    out = []
+    for row in rows:
+        d = dict(row)
+        d["report_ids"] = get_quality_rule_report_ids(conn, d["id"])
+        out.append(d)
+    return out
+
+
+def get_quality_rule(conn, rule_id: int) -> Optional[dict]:
+    try:
+        row = conn.execute(
+            "SELECT * FROM quality_rules WHERE id=?", (rule_id,)).fetchone()
+    except Exception:
+        return None
+    if not row:
+        return None
+    d = dict(row)
+    d["report_ids"] = get_quality_rule_report_ids(conn, rule_id)
+    return d
+
+
+def save_quality_rule(conn, name: str, scope_type: str = "all",
+                      category_id=None, report_ids=None, enabled: int = 1,
+                      rule_id: int = None, session_user=None) -> int:
+    name = _validate_quality_rule_name(conn, name, rule_id)
+    if scope_type not in ("all", "category", "reports"):
+        raise ValueError("非法范围类型")
+    cat_id = None
+    ids = []
+    if scope_type == "category":
+        try:
+            cat_id = int(category_id)
+        except (TypeError, ValueError):
+            raise ValueError("按分类检测时必须选择分类")
+    elif scope_type == "reports":
+        for raw in report_ids or []:
+            try:
+                rid = int(raw)
+            except (TypeError, ValueError):
+                continue
+            if rid > 0 and rid not in ids:
+                ids.append(rid)
+        if not ids:
+            raise ValueError("按指定报表检测时至少选择一个报表")
+    before = get_quality_rule(conn, rule_id) if (rule_id and session_user) else None
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    if rule_id is not None:
+        existing = get_quality_rule(conn, rule_id)
+        if existing is None:
+            raise ValueError(f"检测规则 #{rule_id} 不存在")
+        conn.execute(
+            "UPDATE quality_rules SET name=?, scope_type=?, category_id=?, "
+            "enabled=?, updated_at=? WHERE id=?",
+            (name, scope_type, cat_id, int(bool(enabled)), now, rule_id))
+        rid_out = rule_id
+        action = "update_quality_rule"
+    else:
+        cur = conn.execute(
+            "INSERT INTO quality_rules (name, scope_type, category_id, enabled, "
+            "created_at, updated_at) VALUES (?,?,?,?,?,?)",
+            (name, scope_type, cat_id, int(bool(enabled)), now, now))
+        rid_out = cur.lastrowid
+        action = "create_quality_rule"
+    _sync_quality_rule_reports(conn, rid_out, ids if scope_type == "reports" else [])
+    conn.commit()
+    _write_audit_log(session_user, action, "quality_rule", rid_out, name,
+                     before_value=before,
+                     after_value={"name": name, "scope_type": scope_type,
+                                  "category_id": cat_id, "report_ids": ids,
+                                  "enabled": int(bool(enabled))})
+    return rid_out
+
+
+def delete_quality_rule(conn, rule_id: int, session_user=None) -> bool:
+    before = get_quality_rule(conn, rule_id) if session_user else None
+    try:
+        conn.execute(
+            "UPDATE report_schedules SET enabled=0, quality_rule_id=NULL "
+            "WHERE task_type='quality' AND quality_rule_id=?", (rule_id,))
+    except Exception:
+        pass
+    conn.execute("DELETE FROM quality_rule_reports WHERE rule_id=?", (rule_id,))
+    cur = conn.execute("DELETE FROM quality_rules WHERE id=?", (rule_id,))
+    conn.commit()
+    if cur.rowcount > 0:
+        _write_audit_log(session_user, "delete_quality_rule", "quality_rule",
+                         rule_id, before.get("name") if before else None,
+                         before_value=before)
+    return cur.rowcount > 0
+
+
+def delete_quality_rule_reports_by_report(conn, report_id: int) -> None:
+    """删除报表时清理质量检测规则中的绑定（不自行 commit）。"""
+    try:
+        conn.execute(
+            "DELETE FROM quality_rule_reports WHERE report_id=?", (report_id,))
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -2659,7 +3354,9 @@ def upsert_schedule(conn, name: str = "", schedule_type: str = "interval",
                     exclusions=None, audit_enabled: int = 0,
                     next_run_at=None, session_user=None,
                     schedule_id: int = None,
-                    binding_enabled: dict = None) -> int:
+                    binding_enabled: dict = None,
+                    task_type: str = "report",
+                    quality_rule_id: int = None) -> int:
     """创建或更新定时任务（任务为独立实体，可绑定多张报表）。返回任务 id。
 
     schedule_id 显式给定时按 id 精确更新（管理页编辑路径，支持改名，
@@ -2676,13 +3373,31 @@ def upsert_schedule(conn, name: str = "", schedule_type: str = "interval",
     """
     _validate_schedule_fields(schedule_type, interval_minutes, daily_time,
                               misfire_policy)
-    if not report_ids:
-        report_ids = [report_id] if report_id is not None else []
-    if not report_ids:
-        raise ValueError("定时任务至少需要绑定一个报表")
-    # 保序去重：重复勾选同一报表会导致主键冲突
-    report_ids = list(dict.fromkeys(int(r) for r in report_ids))
+    task_type = (task_type or "report").strip()
+    if task_type not in ("report", "quality"):
+        raise ValueError("非法任务类型")
+    if task_type == "quality":
+        try:
+            quality_rule_id = int(quality_rule_id)
+        except (TypeError, ValueError):
+            raise ValueError("质量检测任务必须选择一个检测规则")
+        if get_quality_rule(conn, quality_rule_id) is None:
+            raise ValueError("所选质量检测规则不存在")
+        report_ids = []
+    else:
+        quality_rule_id = None
+        if not report_ids:
+            report_ids = [report_id] if report_id is not None else []
+        if not report_ids:
+            raise ValueError("定时任务至少需要绑定一个报表")
+        # 保序去重：重复勾选同一报表会导致主键冲突
+        report_ids = list(dict.fromkeys(int(r) for r in report_ids))
     name = (name or "").strip()
+    sched_cols = _table_columns(conn, "report_schedules")
+    has_task_cols = ("task_type" in sched_cols
+                     and "quality_rule_id" in sched_cols)
+    if task_type == "quality" and not has_task_cols:
+        raise ValueError("当前数据库尚未迁移质量检测任务字段")
     before = None
     existing = None
     if schedule_id is not None:
@@ -2710,17 +3425,33 @@ def upsert_schedule(conn, name: str = "", schedule_type: str = "interval",
             raise ValueError(f"任务名「{name}」已被任务 #{dup[0]} 使用")
         if session_user:
             before = get_schedule(conn, sid)
-        conn.execute(
-            "UPDATE report_schedules SET name=?, schedule_type=?, "
-            "interval_minutes=?, daily_time=?, misfire_policy=?, enabled=?, "
-            "exclusions=?, audit_enabled=?, next_run_at=?, updated_at=? "
-            "WHERE id=?",
-            (name, schedule_type, int(interval_minutes), str(daily_time),
-             misfire_policy, int(bool(enabled)), _dump_exclusions(exclusions),
-             int(bool(audit_enabled)), next_run_at,
-             time.strftime("%Y-%m-%d %H:%M:%S"), sid))
+        if has_task_cols:
+            conn.execute(
+                "UPDATE report_schedules SET name=?, schedule_type=?, "
+                "interval_minutes=?, daily_time=?, misfire_policy=?, enabled=?, "
+                "exclusions=?, audit_enabled=?, next_run_at=?, task_type=?, "
+                "quality_rule_id=?, updated_at=? WHERE id=?",
+                (name, schedule_type, int(interval_minutes), str(daily_time),
+                 misfire_policy, int(bool(enabled)), _dump_exclusions(exclusions),
+                 int(bool(audit_enabled)), next_run_at, task_type,
+                 quality_rule_id,
+                 time.strftime("%Y-%m-%d %H:%M:%S"), sid))
+        else:
+            conn.execute(
+                "UPDATE report_schedules SET name=?, schedule_type=?, "
+                "interval_minutes=?, daily_time=?, misfire_policy=?, enabled=?, "
+                "exclusions=?, audit_enabled=?, next_run_at=?, updated_at=? "
+                "WHERE id=?",
+                (name, schedule_type, int(interval_minutes), str(daily_time),
+                 misfire_policy, int(bool(enabled)), _dump_exclusions(exclusions),
+                 int(bool(audit_enabled)), next_run_at,
+                 time.strftime("%Y-%m-%d %H:%M:%S"), sid))
         action = "update_schedule"
-        _sync_schedule_reports(conn, sid, report_ids, binding_enabled)
+        if task_type == "report":
+            _sync_schedule_reports(conn, sid, report_ids, binding_enabled)
+        else:
+            conn.execute(
+                "DELETE FROM schedule_reports WHERE schedule_id=?", (sid,))
     else:
         if name:
             dup = conn.execute(
@@ -2729,22 +3460,38 @@ def upsert_schedule(conn, name: str = "", schedule_type: str = "interval",
             if dup is not None:
                 raise ValueError(f"任务名「{name}」已存在（任务 #{dup[0]}），"
                                  f"请换名或编辑既有任务")
-        cur = conn.execute(
-            "INSERT INTO report_schedules "
-            "(name, schedule_type, interval_minutes, daily_time, misfire_policy, "
-            "enabled, exclusions, audit_enabled, next_run_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?)",
-            (name, schedule_type, int(interval_minutes), str(daily_time),
-             misfire_policy, int(bool(enabled)), _dump_exclusions(exclusions),
-             int(bool(audit_enabled)), next_run_at))
+        if has_task_cols:
+            cur = conn.execute(
+                "INSERT INTO report_schedules "
+                "(name, schedule_type, interval_minutes, daily_time, "
+                "misfire_policy, enabled, exclusions, audit_enabled, "
+                "next_run_at, task_type, quality_rule_id) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (name, schedule_type, int(interval_minutes), str(daily_time),
+                 misfire_policy, int(bool(enabled)), _dump_exclusions(exclusions),
+                 int(bool(audit_enabled)), next_run_at, task_type,
+                 quality_rule_id))
+        else:
+            cur = conn.execute(
+                "INSERT INTO report_schedules "
+                "(name, schedule_type, interval_minutes, daily_time, misfire_policy, "
+                "enabled, exclusions, audit_enabled, next_run_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                (name, schedule_type, int(interval_minutes), str(daily_time),
+                 misfire_policy, int(bool(enabled)), _dump_exclusions(exclusions),
+                 int(bool(audit_enabled)), next_run_at))
         sid = cur.lastrowid
         action = "create_schedule"
-        _sync_schedule_reports(conn, sid, report_ids, binding_enabled)
+        if task_type == "report":
+            _sync_schedule_reports(conn, sid, report_ids, binding_enabled)
     conn.commit()
     _write_audit_log(session_user, action, "schedule", sid,
-                     name or f"report#{report_ids[0]}",
+                     name or (f"quality#{quality_rule_id}" if task_type == "quality"
+                              else f"report#{report_ids[0]}"),
                      before_value=before,
                      after_value={"name": name,
+                                  "task_type": task_type,
+                                  "quality_rule_id": quality_rule_id,
                                   "report_ids": list(report_ids),
                                   "schedule_type": schedule_type,
                                   "interval_minutes": int(interval_minutes),
@@ -2785,7 +3532,13 @@ def get_schedule(conn, schedule_id: int) -> Optional[dict]:
     row = conn.execute(
         "SELECT * FROM report_schedules WHERE id=?", (schedule_id,)
     ).fetchone()
-    return dict(row) if row else None
+    if not row:
+        return None
+    d = dict(row)
+    d.setdefault("task_type", "report")
+    if not d.get("task_type"):
+        d["task_type"] = "report"
+    return d
 
 
 def count_schedules(conn) -> int:
@@ -2813,9 +3566,15 @@ def get_all_schedules(conn) -> list[dict]:
     out = []
     for r in rows:
         d = dict(r)
+        d.setdefault("task_type", "report")
+        if not d.get("task_type"):
+            d["task_type"] = "report"
         reps = get_schedule_reports(conn, d["id"])
         d["report_ids"] = [x["report_id"] for x in reps]
         d["report_names"] = [x.get("report_name") for x in reps]
+        if d.get("task_type") == "quality" and d.get("quality_rule_id"):
+            rule = get_quality_rule(conn, d["quality_rule_id"])
+            d["quality_rule_name"] = rule.get("name") if rule else ""
         out.append(d)
     return out
 

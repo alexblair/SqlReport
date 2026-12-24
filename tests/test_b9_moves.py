@@ -23,8 +23,11 @@ class TestAssetsByteIdentical(unittest.TestCase):
         # 组件样式（+6120B），入口 ƒx / 浮层 / 抽屉 / 侧栏。
         # 2026-12-24 连接池可选代理表单（.proxy-box/.proxy-grid/.proxy-test-row/
         # .pool-proxy-note）新增样式，按现行资产重算。
-        "_COMMON_CSS": ("a95b569773258d68", 93961),
-        "_COMMON_JS": ("037672269432b13a", 37365),
+        # 2026-12-24 字段设置 v3（独立工作区：已显示列卡片带首行数据 + 未显示字段墙）
+        # 替换 v2 的 .field-edit-*/.field-dock-* 为 .field-workspace/.field-ws-* 样式。
+        "_COMMON_CSS": ("e1616c1deecf7244", 100752),
+        # 2026-12-24 报表规则预设：applyRulesJson 处理 rules.result 切子表格（+202B）。
+        "_COMMON_JS": ("3c52dd61fa87e02a", 37567),
         "_MD_CSS": ("c352588586b20dc3", 2492),
         "_SQL_HIGHLIGHT_JS": ("b747870a03686a41", 1343),
         "_SQL_FORMATTER_JS": ("b46730d48db26945", 3116),
@@ -56,7 +59,7 @@ class TestAssetsByteIdentical(unittest.TestCase):
         import render
         self.assertEqual(
             render.content_hash8(render._COMMON_CSS + "\n;;;\n" + render._COMMON_JS),
-            "7f5af05a")
+            "6219fcf1")
 
     def test_ui_assets_exists_and_render_reexports(self):
         """外移后 render 必须继续导出这些名字（config/report 从 render 导入）。"""
@@ -127,7 +130,7 @@ class TestConfigNamespacePreserved(unittest.TestCase):
 
     # 已搬出的实体簇（config_pages.<name>）
     EXPECTED_CLUSTERS = {
-        "branding": 3, "users": 8, "pools": 15, "proxies": 12, "categories": 9,
+        "branding": 3, "users": 8, "pools": 18, "proxies": 12, "categories": 9,
         "scheduler": 9, "api_endpoints": 16, "reports": 16,
     }
 
@@ -168,7 +171,7 @@ class TestConfigNamespacePreserved(unittest.TestCase):
             self.assertEqual(len(defined), expected,
                              f"config_pages.{cluster} 函数数应为 {expected}，实际 {len(defined)}")
             total += len(defined)
-        self.assertEqual(total, 88, "搬迁函数总数应为 88（76 + 集中代理配置新增 12 个函数）")
+        self.assertEqual(total, 91, "搬迁函数总数应为 91（含集中代理 12 + 质量阈值 2 + 耗时检测 1 个函数）")
 
     def test_moved_symbols_reexported_same_object(self):
         """搬出的函数必须仍以同名从 config 再导出，且是同一对象。"""

@@ -204,6 +204,7 @@ ROUTES = [
     RouteEntry(r"^/config/categories$", "GET", True, True, "_handle_config_categories"),
     RouteEntry(r"^/config/site-branding$", "POST", True, True, "_handle_config_site_branding"),
     RouteEntry(r"^/config($|/)", "*", True, True, "_handle_config"),
+    RouteEntry(r"^/quality($|/)", "*", True, True, "_handle_quality"),
     RouteEntry(r"^/report($|/)", "*", True, True, "_handle_report"),
     RouteEntry(r"^/export($|/)", "*", True, True, "_handle_export"),
     # 探针页必须排在 ^/api/ 通配之前，否则会被 API 路由吃掉
@@ -675,6 +676,19 @@ class ReportHandler(http.server.BaseHTTPRequestHandler):
         else:
             self._send_html(code, body, headers)
 
+    def _handle_quality(self, method: str, path: str, query: str, conn):
+        """委托给 quality_page.py（报表质量检测中心）。"""
+        import quality_page
+        form_body = self._read_body() if method == "POST" else None
+        session_user = self._get_current_user()
+        code, body, headers = quality_page.handle_request(
+            conn, method, path, query, form_body, session_user=session_user)
+        self._log_web_access(path, method, code, request_body=form_body)
+        if code == 302:
+            self._send_redirect(body)
+        else:
+            self._send_html(code, body, headers)
+
     def _handle_report(self, method: str, path: str, query: str, conn):
         """委托给 report.py，使用 _handle() 传入的共享连接"""
         form_body = self._read_body() if method == "POST" else None
@@ -1062,6 +1076,15 @@ def main():
                 logging.warning("  ⚠️  请尽快登录 /config 修改密码")
         finally:
             conn.close()
+
+        # 质量检测：重启后把残留 running 运行标记为 interrupted
+        try:
+            import quality_store
+            changed = quality_store.mark_interrupted()
+            if changed:
+                logging.info("已标记 %d 个被中断的质量检测运行", changed)
+        except Exception as e:
+            logging.warning("质量检测残留运行标记失败: %s", e)
 
         # 初始化审计数据库
         try:

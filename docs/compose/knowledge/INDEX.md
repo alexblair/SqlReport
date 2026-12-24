@@ -24,6 +24,9 @@
 | `mysql_proxy.py` | HTTP CONNECT / SOCKS5 代理隧道、集中代理配置校验/签名、代理路径纯 Python MySQL 连接、`test_proxy` / `probe_proxy_service` 可用性检测 |
 | `render.py` | **全站 UI 单一来源**（`build_*`/图标辅助/页壳）；CSS/JS 大常量已外移到 `ui_assets.py`（B9-1），`render._X` 名字仍可用 |
 | `ui_assets.py` | 七个 UI 静态字串常量（BASE_CSS/COMMON_CSS/MD_CSS/3 个 JS/EXCL_EDITOR_JS）；纯字面量容器，**不得加逻辑** |
+| `quality_check.py` | 质量检测核心：逐语句/子表计时与状态、含写语句报表整份排除与执行时记录、规则范围解析、后台队列 |
+| `quality_store.py` | 质量检测结果文件存储（JSON、原子写、列表、按天清理、不使用 SQLite） |
+| `quality_page.py` | `/quality` 质量检测中心：运行记录/详情、规则、设置、执行时检测 |
 | `redis_cache.py` | L2 Redis 快照、分布式锁 |
 | `static_cache.py` | API `.json` 静态文件缓存 |
 | `scheduler.py` | 进程内定时任务线程 |
@@ -54,6 +57,7 @@
 | * | `^/config($|/)` | 是 | 是 | `_handle_config` → `config.handle_request`（含调度/池/用户子页） |
 | * | `^/report($|/)` | 是 | 是 | `_handle_report` → `report.handle_request` |
 | * | `^/export($|/)` | 是 | 是 | `_handle_export` → `export.handle_export` |
+| * | `^/quality($\|/)` | 是 | 是 | `_handle_quality` → `quality_page.handle_request` |
 | * | `^/api/` | **否** | 是 | `_handle_api` → `api_handler.handle_api_request` |
 | * | `^/audit($|/)` | 是 | **否** | `_handle_audit` → `audit_page` |
 
@@ -67,7 +71,7 @@
 | `/login` | 登录；失败限流 5 次/5 分钟；过期提示 + `next` 白名单 |
 | `/` | 302 → `/report` |
 | `/report`（无 id） | **报表中心**：搜索 + 最近查看 + 左分类树 + 右报表卡片 |
-| `/report?id=` | 报表详情：五页签（数据/规则/接口/调试/备注）；数据页独立快筛行、多结果集 segment、分页恒显；规则双卡、调试磁贴、备注卡片；列设置/排序抽屉、导出对话框、缓存状态行、护栏横幅 |
+| `/report?id=` | 报表详情：五页签（数据/规则/接口/调试/备注）；数据页独立快筛行、多结果集 segment、分页恒显；规则双卡+规则预设卡（保存/应用/改名/删除）、调试磁贴、备注卡片；字段设置（独立工作区：已显示列带首行数据 + 未显示字段墙）/排序抽屉、导出对话框、缓存状态行、护栏横幅 |
 | `/report/preview` | POST 预览未保存 SQL |
 | `/export?id=N` | CSV/JSON/ZIP 导出 + 剪贴板 `target=table` / `target=text`（详情页导出对话框发起） |
 | `/config` | 概览仪表盘：统计磁贴、快捷入口、系统状态/导入演示数据（DEBUG）、站点标识独立行、首部署引导 |
@@ -81,6 +85,8 @@
 | `/config/scheduler/new`、`/{id}/edit` | 任务独立表单页（`?edit=N` 兼容；`?report_id=N` 仅新建生效）；排除规则可视化树 + 源码 JSON 模式 |
 | `/config/categories` | 重定向 `/config/reports#sec-categories` |
 | `/config/site-branding` | 站点标识 POST |
+| `/quality` | 质量检测中心：运行记录/详情（报表展开子表/语句）、检测规则、检测设置、执行时检测 |
+| `/quality/report?id=N` | 单报表质量检测结果页（GET 只读查看最近结果/历史；显式「开始检测/重新检测」才触发新运行；写报表仅看执行时记录） |
 | `/audit` | 审计日志：导出/清理 + 统一筛选条与表格（裸排无 card） |
 | `/health` | JSON 健康检查 |
 | `/api/checkall` | **免登录独立 API 探针**（零侧栏/零公共资产，可外网部署）：前缀三选一 + 串行检测启用接口 + 状态色标 + 公开正常接口「查看数据」；≤1024px 切卡片布局 |
@@ -98,6 +104,8 @@
 | 写护栏文案 | `report.WRITE_DENIED_MESSAGE` 等 | report / export / api / config 编辑 |
 | MySQL 集中代理与隧道 | `mysql_proxy.py`（`proxy_config_from_row` / `proxy_config_error` / `proxy_signature` / `open_proxy_tunnel` / `test_proxy` / `probe_proxy_service` / `connect_with_proxy`） | `config_pages/proxies`、`config_pages/pools`、`query_executor`、`config_db` 条目 |
 | 执行失败错误引导 | `report._ERROR_GUIDES` → `error_guide` → `render_sql_error_section`（三段式 + 【编辑】入口） | report 页面所有失败出口；新增错误类型时补词条 |
+| 质量检测阈值与子表判定 | `config_db.resolve_quality_thresholds`（动态默认/连接池覆盖）、`query_executor.classify_sql_statement` / `execute_mysql_query_timed` | quality_check / quality_page / report 执行时记录 / pools 表单 |
+| 质量检测结果存储 | `quality_store`（JSON 文件、原子写、按天清理；不写配置库/不使用 SQLite） | quality_check / quality_page |
 | allow_write 保存归一 | `config_pages.reports._parse_report_form`（纯读强制 0，含写以勾选为准） | config add/edit/copy 三链路 |
 | 报表卡片写状态 | `report.render_report_selector`：纯读无标 / 含写拒绝=禁止写黄 / 含写放行=写操作红 | `/report` 报表中心卡片 |
 | 用户可见术语（缓存/品牌等） | `docs/compose/spec/ui-redesign-visual-spec.md` §5 术语表 | render 缓存徽标/横幅、标题 |

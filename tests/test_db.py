@@ -211,6 +211,17 @@ class TestReportCRUD(unittest.TestCase):
                 FOREIGN KEY (pool_id) REFERENCES connection_pools(id) ON DELETE SET NULL,
                 FOREIGN KEY (category_id) REFERENCES report_categories(id) ON DELETE SET NULL
             );
+            CREATE TABLE report_presets (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                report_id    INTEGER NOT NULL,
+                name         TEXT    NOT NULL,
+                rules_json   TEXT    NOT NULL,
+                result_index INTEGER NOT NULL DEFAULT 0,
+                created_at   TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+                updated_at   TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+                UNIQUE (report_id, name),
+                FOREIGN KEY (report_id) REFERENCES report_configs(id) ON DELETE CASCADE
+            );
             CREATE TABLE IF NOT EXISTS api_endpoints (
                 id               INTEGER PRIMARY KEY AUTOINCREMENT,
                 report_id        INTEGER NOT NULL,

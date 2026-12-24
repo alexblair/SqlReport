@@ -1233,36 +1233,38 @@ class TestFieldSettingsPanel(unittest.TestCase):
 
     @patch("report.execute_report")
     def test_field_settings_drag_handle_present(self, mock_exec):
-        """字段设置面板的列应有拖拽手柄"""
+        """字段墙里的字段卡片带拖拽手柄与 draggable"""
         mock_exec.return_value = report.ReportResult(
             columns=["id", "name", "age"], rows=[(1, "A", 25)], total=1, page=1, page_size=10)
         code, body, _ = report.handle_request(
-            self.conn, "GET", "/report", "id=1", pool_override=self.mock_pool)
+            self.conn, "GET", "/report", "id=1&cols=id,name", pool_override=self.mock_pool)
         self.assertIn("⠿", body)
         self.assertIn('draggable="true"', body)
-        self.assertIn("class=\"field-item\"", body)
+        self.assertIn("field-ws-chip", body)
+        self.assertIn("hidden-chip", body)
+        self.assertIn('data-col="age"', body)
 
     @patch("report.execute_report")
-    def test_field_settings_checkbox_all_checked_by_default(self, mock_exec):
-        """默认所有列的复选框应处于选中状态"""
+    def test_field_settings_default_all_shown_no_hidden_chips(self, mock_exec):
+        """默认全部显示时未显示字段墙为空占位"""
         mock_exec.return_value = report.ReportResult(
             columns=["id", "name"], rows=[(1, "A")], total=1, page=1, page_size=10)
         code, body, _ = report.handle_request(
             self.conn, "GET", "/report", "id=1", pool_override=self.mock_pool)
-        self.assertIn('checked', body)
+        self.assertIn("全部字段都已显示", body)
 
     @patch("report.execute_report")
-    def test_field_settings_hidden_col_not_checked(self, mock_exec):
-        """隐藏的列在字段设置面板中不应选中"""
+    def test_field_settings_shows_first_row_sample(self, mock_exec):
+        """已显示列卡片带第一行数据，隐藏列也带 data-sample 供切换后展示"""
         mock_exec.return_value = report.ReportResult(
             columns=["id", "name", "age"], rows=[(1, "A", 25)], total=1, page=1, page_size=10)
-        # 通过 cols 参数隐藏 age 列
         code, body, _ = report.handle_request(
             self.conn, "GET", "/report", "id=1&cols=id,name",
             pool_override=self.mock_pool)
-        # age 的 checkbox 不应有 checked 属性（或只显示未选中）
-        # 简单检查 age 列存在但不再表格/面板中选中
-        self.assertIn("age", body)
+        self.assertIn("首行：1", body)
+        self.assertIn("首行：A", body)
+        self.assertIn('data-sample="25"', body)
+        self.assertIn('<td data-col="id">', body)
 
     @patch("report.execute_report")
     def test_field_settings_order_respected(self, mock_exec):
@@ -1277,14 +1279,16 @@ class TestFieldSettingsPanel(unittest.TestCase):
         self.assertIn("cols", body)
 
     @patch("report.execute_report")
-    def test_field_settings_up_down_buttons(self, mock_exec):
-        """字段设置面板的每列应有上下移动按钮"""
+    def test_field_settings_workspace_controls_js(self, mock_exec):
+        """独立工作区由 JS 渲染两区字段墙，支持左移/右移/隐藏"""
         mock_exec.return_value = report.ReportResult(
             columns=["id", "name", "age"], rows=[(1, "A", 25)], total=1, page=1, page_size=10)
         code, body, _ = report.handle_request(
             self.conn, "GET", "/report", "id=1", pool_override=self.mock_pool)
-        self.assertIn("class=\"field-up\"", body)
-        self.assertIn("class=\"field-down\"", body)
+        self.assertIn("function fieldEditRenderWorkspace", body)
+        self.assertIn("function _wsMove", body)
+        self.assertIn("data-ws-act", body)
+        self.assertIn("隐藏该列", body)
 
     @patch("report.execute_report")
     def test_field_settings_apply_button(self, mock_exec):
@@ -1298,13 +1302,15 @@ class TestFieldSettingsPanel(unittest.TestCase):
 
     @patch("report.execute_report")
     def test_field_settings_select_all_buttons(self, mock_exec):
-        """字段设置面板应有全选/全不选按钮"""
+        """字段设置面板应有全部隐藏/全部显示按钮"""
         mock_exec.return_value = report.ReportResult(
             columns=["id", "name"], rows=[(1, "A")], total=1, page=1, page_size=10)
         code, body, _ = report.handle_request(
             self.conn, "GET", "/report", "id=1", pool_override=self.mock_pool)
-        self.assertIn("selectAllFields(true)", body)
-        self.assertIn("selectAllFields(false)", body)
+        self.assertIn("fieldEditHideAll()", body)
+        self.assertIn("fieldEditShowAll()", body)
+        self.assertIn("全部隐藏", body)
+        self.assertIn("全部显示", body)
 
     @patch("report.execute_report")
     def test_field_settings_init_drag_js(self, mock_exec):
@@ -1314,6 +1320,22 @@ class TestFieldSettingsPanel(unittest.TestCase):
         code, body, _ = report.handle_request(
             self.conn, "GET", "/report", "id=1", pool_override=self.mock_pool)
         self.assertIn("initDragHandlers", body)
+
+    @patch("report.execute_report")
+    def test_field_settings_workspace_not_layered_over_table(self, mock_exec):
+        """v3 结构：编辑态切换独立工作区，不再用固定底栏叠在表格上。"""
+        mock_exec.return_value = report.ReportResult(
+            columns=["id", "name"], rows=[(1, "A")], total=1, page=1, page_size=10)
+        code, body, _ = report.handle_request(
+            self.conn, "GET", "/report", "id=1", pool_override=self.mock_pool)
+        self.assertIn('class="field-workspace"', body)
+        self.assertNotIn("field-edit-dock", body)
+        self.assertNotIn("_fieldFitTableHeight", body)
+        self.assertIn("_fieldWs", body)
+        # 字段墙分区不收缩（移动端不重叠的关键样式）
+        import render as render_mod
+        self.assertRegex(render_mod._COMMON_CSS, r"\.field-ws-zone\{[^}]*flex:0 0 auto")
+        self.assertRegex(render_mod._COMMON_CSS, r"\.field-ws-chip\.shown-chip")
 
     def test_clear_filter_preserves_cols(self):
         """清除筛选链接应保留 cols 参数（通过 _build_report_html 验证）"""

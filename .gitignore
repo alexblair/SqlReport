@@ -26,6 +26,7 @@ run.log
 # 这两个目录都可由 `scripts/agent/cleanup_tmp.py`（--apply）随时清空——勿把依据类内容留在里面。
 run-logs/
 perf-logs/
+quality-results/
 
 # 配置（含密码）
 app_config.json

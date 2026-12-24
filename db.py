@@ -18,6 +18,9 @@ from config_db import (  # noqa: F401, F403
     add_user, get_user, get_user_by_id, get_all_users, update_user, delete_user,
     add_report, get_report, get_all_reports, update_report, delete_report,
     batch_delete_reports,
+    list_report_presets, get_report_preset, add_report_preset,
+    rename_report_preset, delete_report_preset, delete_report_presets_by_report,
+    delete_report_presets_by_ids,
     move_report, batch_update_report_pool, batch_update_report_cache,
     add_category, get_category, get_all_categories, update_category,
     delete_category, move_category,
@@ -34,14 +37,21 @@ from config_db import (  # noqa: F401, F403
     set_schedule_enabled, delete_schedule, mark_schedule_result,
     get_api_key, list_api_keys, add_api_key, delete_api_key,
     set_api_key_enabled, get_api_key_counts,
+    QUALITY_SETTINGS_DEFAULTS,
+    get_quality_settings, update_quality_settings,
+    get_pool_quality_config, resolve_quality_thresholds,
+    update_pool_quality_config,
+    get_quality_rules, get_quality_rule, save_quality_rule,
+    delete_quality_rule, get_quality_rule_report_ids,
 )
 
 # 从 query_executor 导入 MySQL 查询执行函数
 from query_executor import (  # noqa: F401, F403
     _MySQLRow, _MySQLCursor, _MySQLConnection, _ConfigConnection,
     _connect_mysql_config,
-    create_mysql_connection, _split_sql_statements,
-    execute_mysql_query, clear_pools,
+    create_mysql_connection, create_fresh_mysql_connection, _split_sql_statements,
+    execute_mysql_query, execute_mysql_query_timed,
+    classify_sql_statement, sql_has_write_statement, clear_pools,
 )
 
 # 从 audit_db 导入审计日志函数

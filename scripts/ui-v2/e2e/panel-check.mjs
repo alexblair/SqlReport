@@ -32,11 +32,11 @@ const results = {};
 // 面板初始必须不可见
 results['初始 fieldSettingsPanel'] = await evaluate(`(${probe})('#fieldSettingsPanel')`);
 results['初始 backdrop'] = await evaluate(`(${probe})('#report-backdrop')`);
-// 点「字段设置」
-await evaluate(`document.querySelector('button[onclick*="fieldSettingsPanel"]').click()`);
+// 点「字段设置」（v2：进入表头编辑模式，底部 Dock 显示）
+await evaluate(`document.getElementById('fieldSettingsBtn').click()`);
 await new Promise(r => setTimeout(r, 350));
 results['点开 字段设置'] = await evaluate(`(${probe})('#fieldSettingsPanel')`);
-results['backdrop 此时'] = await evaluate(`(${probe})('#report-backdrop')`);
+results['工作区字段卡片数'] = await evaluate(`document.querySelectorAll('#fieldShownWall .field-ws-chip.shown-chip').length`);
 if (out) { const s = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(`${out}/panel-field-settings.png`, Buffer.from(s.data, 'base64')); }
 // ESC 关闭
 await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });

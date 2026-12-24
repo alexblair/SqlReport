@@ -27,18 +27,30 @@ def _scheduler_prefill(conn, edit_id):
 
 def render_scheduler_form_page(conn, sched_id: int = None,
                                flash: str = None,
-                               preselect_report_ids: list = None) -> str:
+                               preselect_report_ids: list = None,
+                               preselect_quality_rule_id: int = None) -> str:
     """定时任务表单独立页（T7.9：/config/scheduler/new 与 /{id}/edit）。
 
     preselect_report_ids：新建页 report_id 预选（报表编辑页「新建调度」
     入口带 ?report_id=N；仅新建时生效，编辑态以库内绑定为准）。
+    preselect_quality_rule_id：质量检测规则入口预选（?quality_rule_id=N）。
     """
     flash_html = build_flash_html(flash) if flash else ""
     reports = db.get_all_reports(conn)
+    try:
+        quality_rules = db.get_quality_rules(conn)
+    except Exception:
+        quality_rules = []
     prefill = _scheduler_prefill(conn, sched_id)
     if prefill is None and preselect_report_ids:
         prefill = {"report_ids": [rid for rid in preselect_report_ids
                                   if any(r["id"] == rid for r in reports)]}
+    if prefill is None and preselect_quality_rule_id:
+        if any(int(r["id"]) == int(preselect_quality_rule_id)
+               for r in quality_rules):
+            prefill = {"task_type": "quality",
+                       "quality_rule_id": int(preselect_quality_rule_id),
+                       "report_ids": []}
     title = "编辑定时任务" if (prefill or {}).get("id") else "新建定时任务"
     crumb_tail = "编辑" if (prefill or {}).get("id") else "新建"
     return (render_page_header(title=f"SqlReport - {title}",
@@ -50,9 +62,10 @@ def render_scheduler_form_page(conn, sched_id: int = None,
             + '<div class="crumb"><a href="/config/scheduler">定时任务</a>'
             + f' › {crumb_tail}</div>'
             + f'<h1>{title}</h1>'
-            + '<div class="sub">计划、绑定报表、错过补偿与静默窗口</div>'
+            + '<div class="sub">计划、关联报表/质量检测规则、错过补偿与静默窗口</div>'
             + '</div></div>'
-            + build_scheduler_task_form_html(prefill, reports)
+            + build_scheduler_task_form_html(prefill, reports,
+                                             quality_rules=quality_rules)
             + render_page_footer())
 
 
@@ -157,15 +170,34 @@ def handle_scheduler_save(conn, form_body: str, session_user=None) -> tuple[int,
     interval_minutes = min(max(interval_minutes, 1), 525600)
     enabled = 1 if data.get("schedule_enabled") else 0
     audit_enabled = 1 if data.get("audit_enabled") else 0
-    # 关联报表（多选；表单可能以重复键或逗号分隔传递）
-    raw_ids = qs.get("report_ids") or []
-    report_ids: list[int] = []
-    for x in raw_ids:
-        for y in str(x).split(","):
-            y = y.strip()
-            if y.isdigit():
-                report_ids.append(int(y))
-    report_ids = list(dict.fromkeys(report_ids))  # 保序去重
+    task_type = (data.get("task_type") or "report").strip()
+    if task_type not in ("report", "quality"):
+        task_type = "report"
+    quality_rule_id = None
+    if task_type == "quality":
+        raw_qrule = (data.get("quality_rule_id") or "").strip()
+        if not raw_qrule.isdigit():
+            return 302, _scheduler_flash_url("错误: 请选择一个质量检测规则")
+        quality_rule_id = int(raw_qrule)
+        if db.get_quality_rule(conn, quality_rule_id) is None:
+            return 302, _scheduler_flash_url(
+                f"错误: 质量检测规则 #{quality_rule_id} 不存在")
+        report_ids = []
+        binding_enabled = {}
+    else:
+        # 关联报表（多选；表单可能以重复键或逗号分隔传递）
+        raw_ids = qs.get("report_ids") or []
+        report_ids = []
+        for x in raw_ids:
+            for y in str(x).split(","):
+                y = y.strip()
+                if y.isdigit():
+                    report_ids.append(int(y))
+        report_ids = list(dict.fromkeys(report_ids))  # 保序去重
+        # 绑定级启停（S10）：bind_enabled_<rid> 勾选=参与执行，缺省 1
+        binding_enabled = {}
+        for rid in report_ids:
+            binding_enabled[rid] = 1 if data.get(f"bind_enabled_{rid}") else 0
     # 排除规则（JSON 文本），后端校验结构合法
     exclusions_raw = (data.get("exclusions") or "").strip()
     if exclusions_raw:
@@ -174,16 +206,13 @@ def handle_scheduler_save(conn, form_body: str, session_user=None) -> tuple[int,
             return 302, _scheduler_flash_url(f"错误: 排除规则无效 - {err}")
     if not name:
         return 302, _scheduler_flash_url("错误: 任务名不能为空")
-    if not report_ids:
-        return 302, _scheduler_flash_url("错误: 至少选择一个关联报表")
-    # 校验全部关联报表存在（创建任务时要求报表已存在，基础规格 B22 调整）
-    for rid in report_ids:
-        if db.get_report(conn, rid) is None:
-            return 302, _scheduler_flash_url(f"错误: 报表 #{rid} 不存在")
-    # 绑定级启停（S10）：bind_enabled_<rid> 勾选=参与执行，缺省 1
-    binding_enabled = {}
-    for rid in report_ids:
-        binding_enabled[rid] = 1 if data.get(f"bind_enabled_{rid}") else 0
+    if task_type == "report":
+        if not report_ids:
+            return 302, _scheduler_flash_url("错误: 至少选择一个关联报表")
+        # 校验全部关联报表存在（创建任务时要求报表已存在，基础规格 B22 调整）
+        for rid in report_ids:
+            if db.get_report(conn, rid) is None:
+                return 302, _scheduler_flash_url(f"错误: 报表 #{rid} 不存在")
     now = time.time()
     next_run_at = _scheduler.compute_next_run(
         schedule_type, interval_minutes, daily_time, now)
@@ -195,7 +224,8 @@ def handle_scheduler_save(conn, form_body: str, session_user=None) -> tuple[int,
                            audit_enabled=audit_enabled, report_ids=report_ids,
                            binding_enabled=binding_enabled,
                            next_run_at=next_run_at, session_user=session_user,
-                           schedule_id=edit_id)
+                           schedule_id=edit_id, task_type=task_type,
+                           quality_rule_id=quality_rule_id)
     except Exception as e:
         return 302, _scheduler_flash_url(f"错误: {e}")
     return 302, _scheduler_flash_url(f"任务「{name}」已保存")
@@ -218,8 +248,14 @@ def handle_scheduler_request(conn, method: str, path: str, query: str,
                     preselect = [rid]
             except (TypeError, ValueError):
                 preselect = []
+            q_rule_id = None
+            try:
+                q_rule_id = int(qs.get("quality_rule_id", [None])[0])
+            except (TypeError, ValueError):
+                q_rule_id = None
             return 200, render_scheduler_form_page(
-                conn, flash=flash, preselect_report_ids=preselect), {}
+                conn, flash=flash, preselect_report_ids=preselect,
+                preselect_quality_rule_id=q_rule_id), {}
         if route["action"] == "edit" and route["id"]:
             return 200, render_scheduler_form_page(
                 conn, sched_id=route["id"], flash=flash), {}

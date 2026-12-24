@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>报表质量检测 · 交互确认稿</title>
+<style>
+  :root{--bg:#f3f4f6;--card:#fff;--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;--primary:#2563eb;--ok:#166534;--ok-bg:#dcfce7;--warn:#92400e;--warn-bg:#fef3c7;--danger:#991b1b;--danger-bg:#fee2e2;--info:#0369a1;--info-bg:#e0f2fe;--muted-bg:#f3f4f6}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+  .wrap{max-width:1040px;margin:28px auto;padding:0 16px 40px}
+  .card{background:var(--card);border:1px solid #d1d5db;border-radius:10px;padding:20px;margin-bottom:18px}
+  h1{font-size:20px;margin:0 0 6px}h2{font-size:16px;margin:0 0 12px}h3{font-size:14px;margin:16px 0 8px}
+  .sub{color:var(--muted);margin-bottom:14px}
+  .note{background:#f8fafc;border:1px solid #dbeafe;border-radius:8px;padding:10px 12px;font-size:13px;margin:10px 0}
+  .note.warn{background:#fffbeb;border-color:#fde68a;color:#78350f}
+  table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{color:var(--muted);font-weight:600;font-size:12px}
+  .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;white-space:nowrap}
+  .b-ok{background:var(--ok-bg);color:var(--ok)}.b-warn{background:var(--warn-bg);color:var(--warn)}
+  .b-danger{background:var(--danger-bg);color:var(--danger)}.b-info{background:var(--info-bg);color:var(--info)}
+  .b-muted{background:var(--muted-bg);color:var(--muted)}
+  button{height:32px;padding:0 12px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;font:inherit}
+  button.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+  button.danger{border-color:#fca5a5;color:var(--danger)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .row{display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
+  .tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:14px;flex-wrap:wrap}
+  .tab{padding:8px 14px;border:1px solid transparent;border-bottom:none;border-radius:8px 8px 0 0;cursor:pointer;color:var(--muted);background:transparent}
+  .tab.active{background:#eff6ff;color:var(--primary);border-color:#bfdbfe;font-weight:600}
+  .pane{display:none}.pane.active{display:block}
+  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px}
+  .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 20px}
+  label{display:block;font-weight:600;font-size:13px;color:#374151}
+  input,select{width:100%;height:34px;margin-top:4px;border:1px solid #cbd5e1;border-radius:6px;padding:0 8px;font:inherit;background:#fff}
+  input[type=radio],input[type=checkbox]{width:auto;height:auto;margin:0}
+  .hint{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:4px}
+  .radio-row{display:flex;align-items:center;gap:8px;font-weight:600;margin:8px 0}
+  .hidden{display:none}
+  .stat-row{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 14px}
+  .stat{border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:13px;background:#fafafa}
+  .stat strong{display:block;font-size:18px}
+  .detail-box{border:1px solid #bfdbfe;background:#f8fafc;border-radius:8px;padding:14px;margin-top:14px}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+  .pill{display:inline-block;padding:1px 8px;border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--muted);background:#fff;margin-left:6px}
+  @media(max-width:720px){.grid,.grid3{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>报表质量检测 · 交互确认稿</h1>
+    <div class="sub">本稿演示：/quality 质量检测中心（运行记录 / 检测规则 / 检测设置 / 执行时检测）、报表页单报表入口、连接池阈值覆盖、调度任务类型适配。</div>
+    <div class="note">关键约束：<b>多子表报表按每个子表/语句分别检测与展示</b>；子表里混入写入动作语句时单独识别，<b>含写入语句的报表整份不参与批量/规则/计划任务</b>；单报表主动检测入口对含写入语句报表禁用；写入报表在用户真实执行时自动记录逐子表结果。阈值默认值全局统一且动态生效，连接池可选择「使用全局默认值」或「自定义值」，并可切回默认。</div>
+  </div>
+
+  <div class="card">
+    <h1>/quality · 质量检测中心</h1>
+    <div class="tabs">
+      <button type="button" class="tab active" data-tab="runs" onclick="showTab('runs')">运行记录</button>
+      <button type="button" class="tab" data-tab="rules" onclick="showTab('rules')">检测规则</button>
+      <button type="button" class="tab" data-tab="settings" onclick="showTab('settings')">检测设置</button>
+      <button type="button" class="tab" data-tab="runtime" onclick="showTab('runtime')">执行时检测</button>
+    </div>
+
+    <div class="pane active" id="pane-runs">
+      <div class="row" style="margin-top:0">
+        <select id="run-filter" onchange="filterRuns()" style="width:180px;margin-top:0">
+          <option value="">全部状态</option>
+          <option value="running">运行中</option>
+          <option value="completed">已完成</option>
+        </select>
+        <button type="button" class="primary" onclick="openRun('r1')">立即检测</button>
+        <span class="hint" style="margin-top:0">按规则或勾选报表创建运行；写入报表自动排除并提示数量。</span>
+      </div>
+      <table style="margin-top:12px">
+        <thead><tr><th>时间</th><th>触发方式</th><th>规则</th><th>总数</th><th>正常</th><th>慢</th><th>失败</th><th>超时</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody id="run-rows">
+          <tr data-status="completed">
+            <td>2026-12-24 15:10</td><td>手动</td><td>核心报表日检</td><td>18</td><td>15</td><td>2</td><td>1</td><td>0</td>
+            <td><span class="badge b-ok">已完成</span></td>
+            <td><button type="button" onclick="openRun('r1')">查看详情</button></td>
+          </tr>
+          <tr data-status="running">
+            <td>2026-12-24 15:20</td><td>计划任务</td><td>全量纯读报表</td><td>42</td><td>10</td><td>1</td><td>0</td><td>0</td>
+            <td><span class="badge b-info">运行中</span></td>
+            <td><button type="button" onclick="openRun('r2')">查看进度</button></td>
+          </tr>
+          <tr data-status="completed">
+            <td>2026-12-23 09:00</td><td>计划任务</td><td>全量纯读报表</td><td>41</td><td>38</td><td>1</td><td>2</td><td>0</td>
+            <td><span class="badge b-ok">已完成</span></td>
+            <td><button type="button" onclick="openRun('r1')">查看详情</button></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="detail-box" id="run-detail-r1">
+        <div class="row" style="margin-top:0;justify-content:space-between">
+          <h3 style="margin:0">运行详情 · 核心报表日检 <span class="pill">2026-12-24 15:10</span></h3>
+          <div class="row" style="margin-top:0">
+            <select id="result-filter" onchange="filterResults()" style="width:150px;margin-top:0">
+              <option value="">全部状态</option><option value="slow">慢</option><option value="error">失败</option><option value="ok">正常</option><option value="skipped">跳过写</option>
+            </select>
+          </div>
+        </div>
+        <div class="stat-row">
+          <div class="stat"><strong>18</strong>报表总数</div>
+          <div class="stat"><strong>26</strong>子表总数</div>
+          <div class="stat"><strong style="color:var(--ok)">20</strong>子表正常</div>
+          <div class="stat"><strong style="color:var(--warn)">2</strong>子表慢</div>
+          <div class="stat"><strong style="color:var(--danger)">1</strong>子表失败</div>
+          <div class="stat"><strong style="color:var(--danger)">0</strong>子表超时</div>
+          <div class="stat"><strong style="color:var(--muted)">3</strong>报表跳过·含写入语句</div>
+        </div>
+        <table>
+          <thead><tr><th>报表</th><th>整体状态</th><th>连接耗时</th><th>子表数</th><th>生效阈值</th><th>操作</th></tr></thead>
+          <tbody id="result-rows">
+            <tr class="report-row" data-status="error" data-target="sub-sales">
+              <td><a href="#">销售日报</a> <span class="pill">多子表</span></td>
+              <td><span class="badge b-danger">失败 · 子表3</span></td><td>118 ms</td><td>3</td><td>1000 / 3000 ms</td>
+              <td><button type="button" onclick="toggleSub('sub-sales', this)">展开子表</button></td>
+            </tr>
+            <tr class="sub-row hidden" id="sub-sales" data-parent-status="error"><td colspan="6">
+              <table>
+                <thead><tr><th>序号</th><th>语句/子表</th><th>类型</th><th>状态</th><th>运算耗时</th><th>列/错误</th></tr></thead>
+                <tbody>
+                  <tr><td>1</td><td>SET @start := '2026-12-01'</td><td><span class="badge b-muted">会话语句</span></td><td><span class="badge b-ok">正常</span></td><td>8 ms</td><td>—</td></tr>
+                  <tr><td>2</td><td>子表 1</td><td><span class="badge b-info">读</span></td><td><span class="badge b-ok">正常</span></td><td>860 ms</td><td>日期、金额</td></tr>
+                  <tr><td>3</td><td>子表 2</td><td><span class="badge b-info">读</span></td><td><span class="badge b-warn">慢 · 运算</span></td><td>4210 ms</td><td>渠道、金额</td></tr>
+                  <tr><td>4</td><td>子表 3</td><td><span class="badge b-info">读</span></td><td><span class="badge b-danger">失败 · 查询</span></td><td>45 ms</td><td class="mono">1054 Unknown column 'amount'</td></tr>
+                </tbody>
+              </table>
+            </td></tr>
+            <tr class="report-row" data-status="slow" data-target="sub-channel">
+              <td><a href="#">渠道明细</a></td><td><span class="badge b-warn">慢 · 运算</span></td><td>95 ms</td><td>1</td><td>1000 / 3000 ms</td>
+              <td><button type="button" onclick="toggleSub('sub-channel', this)">展开子表</button></td>
+            </tr>
+            <tr class="sub-row hidden" id="sub-channel" data-parent-status="slow"><td colspan="6">
+              <table>
+                <thead><tr><th>序号</th><th>语句/子表</th><th>类型</th><th>状态</th><th>运算耗时</th><th>列/错误</th></tr></thead>
+                <tbody><tr><td>1</td><td>子表 1</td><td><span class="badge b-info">读</span></td><td><span class="badge b-warn">慢 · 运算</span></td><td>4110 ms</td><td>渠道、金额</td></tr></tbody>
+              </table>
+            </td></tr>
+            <tr class="report-row" data-status="slow" data-target="sub-stock">
+              <td><a href="#">库存汇总</a></td><td><span class="badge b-warn">慢 · 连接</span></td><td>1280 ms</td><td>1</td><td>1000 / 3000 ms</td>
+              <td><button type="button" onclick="toggleSub('sub-stock', this)">展开子表</button></td>
+            </tr>
+            <tr class="sub-row hidden" id="sub-stock" data-parent-status="slow"><td colspan="6">
+              <table>
+                <thead><tr><th>序号</th><th>语句/子表</th><th>类型</th><th>状态</th><th>运算耗时</th><th>列/错误</th></tr></thead>
+                <tbody><tr><td>1</td><td>子表 1</td><td><span class="badge b-info">读</span></td><td><span class="badge b-ok">正常</span>（连接慢另计）</td><td>410 ms</td><td>仓库、库存</td></tr></tbody>
+              </table>
+            </td></tr>
+            <tr class="report-row" data-status="ok" data-target="sub-fin">
+              <td><a href="#">财务对账</a></td><td><span class="badge b-ok">正常</span></td><td>110 ms</td><td>2</td><td>1500 / 5000 ms <span class="pill">自定义</span></td>
+              <td><button type="button" onclick="toggleSub('sub-fin', this)">展开子表</button></td>
+            </tr>
+            <tr class="sub-row hidden" id="sub-fin" data-parent-status="ok"><td colspan="6">
+              <table>
+                <thead><tr><th>序号</th><th>语句/子表</th><th>类型</th><th>状态</th><th>运算耗时</th><th>列/错误</th></tr></thead>
+                <tbody>
+                  <tr><td>1</td><td>子表 1</td><td><span class="badge b-info">读</span></td><td><span class="badge b-ok">正常</span></td><td>35 ms</td><td>科目、金额</td></tr>
+                  <tr><td>2</td><td>子表 2</td><td><span class="badge b-info">读</span></td><td><span class="badge b-ok">正常</span></td><td>210 ms</td><td>账期、余额</td></tr>
+                </tbody>
+              </table>
+            </td></tr>
+            <tr class="report-row" data-status="skipped">
+              <td>订单同步 <span class="pill">混入写入语句</span></td>
+              <td><span class="badge b-muted">跳过 · 含写入语句</span></td><td>—</td><td>2</td><td>—</td>
+              <td><span class="hint" style="margin:0">第 2 条子表为写入语句 → 整份不执行</span></td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="hint">运行中自动刷新进度；明细按状态筛选；点击「展开子表」查看每个子表/语句的耗时与错误；含写入语句的报表整份跳过并提示。</div>
+      </div>
+    </div>
+
+    <div class="pane" id="pane-rules">
+      <div class="row" style="margin-top:0;justify-content:space-between">
+        <div class="sub" style="margin:0">规则 = 检测范围（全部 / 分类 / 指定报表）；含写入语句的报表（即使只混在某个子表）整份自动排除，不提供包含选项。</div>
+        <button type="button" class="primary" onclick="toggleRuleForm(true)">+ 新建规则</button>
+      </div>
+      <table style="margin-top:10px">
+        <thead><tr><th>名称</th><th>范围</th><th>写入报表</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr><td>核心报表日检</td><td>分类：销售</td><td><span class="badge b-muted">自动排除</span></td><td><span class="badge b-ok">启用</span></td><td><button type="button">立即检测</button> <button type="button">编辑</button> <button type="button">加入计划任务</button> <button type="button" class="danger" onclick="demoDeleteRule()">删除</button></td></tr>
+          <tr><td>全量纯读报表</td><td>全部报表</td><td><span class="badge b-muted">自动排除</span></td><td><span class="badge b-ok">启用</span></td><td><button type="button">立即检测</button> <button type="button">编辑</button> <button type="button">加入计划任务</button> <button type="button" class="danger" onclick="demoDeleteRule()">删除</button></td></tr>
+        </tbody>
+      </table>
+
+      <div class="detail-box hidden" id="rule-form">
+        <h3 style="margin-top:0">新建/编辑检测规则</h3>
+        <div class="grid">
+          <label>规则名称<input id="rule-name" value="核心报表日检"></label>
+          <label>范围类型
+            <select id="rule-scope" onchange="syncScope()">
+              <option value="all">全部报表</option>
+              <option value="category" selected>按分类</option>
+              <option value="reports">指定报表</option>
+            </select>
+          </label>
+        </div>
+        <div id="scope-category" style="margin-top:12px">
+          <label>分类<select><option>销售</option><option>库存</option><option>财务</option></select></label>
+        </div>
+        <div id="scope-reports" class="hidden" style="margin-top:12px">
+          <label>选择报表 <span class="hint">写入动作报表不可选；下方灰色项为自动排除</span></label>
+          <div style="margin-top:6px">
+            <label class="radio-row"><input type="checkbox" checked> 销售日报</label>
+            <label class="radio-row"><input type="checkbox" checked> 渠道明细</label>
+            <label class="radio-row"><input type="checkbox" disabled> 数据修正（写操作）<span class="badge b-muted">自动排除</span></label>
+          </div>
+        </div>
+        <div class="note warn">保存后：批量/规则/计划任务均不会执行任何含写入语句的报表；写报表仅在用户实际执行报表时自动按子表/语句记录质量检测结果。</div>
+        <div class="row">
+          <button type="button" class="primary">保存</button>
+          <button type="button">立即检测</button>
+          <button type="button">加入计划任务</button>
+          <button type="button" onclick="toggleRuleForm(false)">取消</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane" id="pane-settings">
+      <h3 style="margin-top:0">全局默认值（代码兜底 + 界面可配置；使用默认值的连接池实时生效）</h3>
+      <div class="grid3">
+        <label>连接慢阈值（ms）<input id="set-connect" type="number" value="1000"></label>
+        <label>运算慢阈值（ms）<input id="set-exec" type="number" value="3000"></label>
+        <label>硬超时（秒）<input id="set-timeout" type="number" value="60"></label>
+        <label>检测并发数<input id="set-concurrency" type="number" value="1"></label>
+        <label>结果默认保留（天）<input id="set-retention" type="number" value="90"></label>
+      </div>
+      <div class="row">
+        <button type="button" class="primary" onclick="saveSettings()">保存默认值</button>
+        <span id="settings-saved" class="badge b-ok hidden">已保存（动态默认值将生效）</span>
+      </div>
+      <h3>清理历史数据</h3>
+      <div class="row" style="margin-top:0">
+        <label style="width:220px">清理多少天前的数据
+          <input id="cleanup-days" type="number" value="90" min="1">
+        </label>
+        <button type="button" class="danger" onclick="demoCleanup()">清理 N 天前数据</button>
+        <span id="cleanup-result" class="hint"></span>
+      </div>
+      <div class="note">检测结果以 JSON 文件存放于独立结果目录，不写入配置库、不使用 SQLite；保留天数可设置，支持一键清理与自动清理。</div>
+    </div>
+
+    <div class="pane" id="pane-runtime">
+      <div class="sub">含写入语句的报表不参与批量/规则/计划任务，仅在用户触发真实执行时自动记录逐子表/语句检测结果（缓存命中、预览、系统定时执行不记录）。</div>
+      <table>
+        <thead><tr><th>时间</th><th>报表</th><th>来源</th><th>整体状态</th><th>连接耗时</th><th>子表/语句数</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr><td>2026-12-24 15:12</td><td><a href="#">订单同步</a> <span class="pill">混合读/写</span></td><td>报表页执行</td><td><span class="badge b-warn">慢 · 子表2</span></td><td>88 ms</td><td>3</td><td><button type="button" onclick="toggleSub('rt-1', this)">展开子表</button></td></tr>
+          <tr class="sub-row hidden" id="rt-1"><td colspan="7">
+            <table>
+              <thead><tr><th>序号</th><th>语句/子表</th><th>类型</th><th>状态</th><th>运算耗时</th><th>列/错误</th></tr></thead>
+              <tbody>
+                <tr><td>1</td><td>子表 1</td><td><span class="badge b-info">读</span></td><td><span class="badge b-ok">正常</span></td><td>210 ms</td><td>订单号、金额</td></tr>
+                <tr><td>2</td><td>写入语句</td><td><span class="badge b-warn">写入动作（已执行）</span></td><td><span class="badge b-ok">正常</span></td><td>120 ms</td><td>—</td></tr>
+                <tr><td>3</td><td>子表 2</td><td><span class="badge b-info">读</span></td><td><span class="badge b-warn">慢 · 运算</span></td><td>3500 ms</td><td>订单号、状态</td></tr>
+              </tbody>
+            </table>
+          </td></tr>
+          <tr><td>2026-12-24 14:55</td><td><a href="#">数据修正</a></td><td>报表页强制刷新</td><td><span class="badge b-danger">失败 · 查询</span></td><td>90 ms</td><td>2</td><td><button type="button" onclick="toggleSub('rt-2', this)">展开子表</button></td></tr>
+          <tr class="sub-row hidden" id="rt-2"><td colspan="7">
+            <table>
+              <thead><tr><th>序号</th><th>语句/子表</th><th>类型</th><th>状态</th><th>运算耗时</th><th>列/错误</th></tr></thead>
+              <tbody>
+                <tr><td>1</td><td>写入语句</td><td><span class="badge b-warn">写入动作（已执行）</span></td><td><span class="badge b-ok">正常</span>（事务已回滚）</td><td>120 ms</td><td>—</td></tr>
+                <tr><td>2</td><td>子表 1</td><td><span class="badge b-info">读</span></td><td><span class="badge b-danger">失败 · 查询</span></td><td>15 ms</td><td class="mono">1064 SQL syntax error</td></tr>
+              </tbody>
+            </table>
+          </td></tr>
+          <tr><td>2026-12-24 14:40</td><td><a href="#">批量归档</a></td><td>导出</td><td><span class="badge b-ok">正常</span></td><td>92 ms</td><td>1</td><td><button type="button" onclick="toggleSub('rt-3', this)">展开子表</button></td></tr>
+          <tr class="sub-row hidden" id="rt-3"><td colspan="7">
+            <table>
+              <thead><tr><th>序号</th><th>语句/子表</th><th>类型</th><th>状态</th><th>运算耗时</th><th>列/错误</th></tr></thead>
+              <tbody><tr><td>1</td><td>子表 1</td><td><span class="badge b-info">读</span></td><td><span class="badge b-ok">正常</span></td><td>340 ms</td><td>归档号、状态</td></tr></tbody>
+            </table>
+          </td></tr>
+        </tbody>
+      </table>
+      <div class="hint">执行时检测的连接耗时来自真实执行路径；若复用了连接池，耗时仅为取连接耗时，界面会注明。写入语句会标明「写入动作（已执行）」；失败导致事务回滚时同时标注。</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h1>报表详情页 · 单报表质量检测入口</h1>
+    <div class="note">纯读报表可点击「质量检测」立即检测；写入动作报表按钮禁用并提示执行时自动记录。</div>
+    <div class="grid">
+      <div>
+        <h3 style="margin-top:0">销售日报（纯读）</h3>
+        <div class="row" style="margin-top:6px"><button type="button" class="primary">质量检测</button><span class="badge b-ok">可用</span></div>
+      </div>
+      <div>
+        <h3 style="margin-top:0">订单同步（多子表，含写入语句）</h3>
+        <div class="row" style="margin-top:6px">
+          <button type="button" disabled>质量检测</button>
+          <span class="hint" style="margin-top:0">含写入语句（即使混在子表之间）整份不参与批量/规则/计划任务；将在报表实际执行时按子表自动记录检测结果</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h1>连接池表单 · 质量检测阈值覆盖</h1>
+    <div class="sub">默认使用全局默认值（动态关联，不复制快照）；可切换自定义值，并随时切回默认。</div>
+    <label class="radio-row"><input type="radio" name="pool-th" value="default" checked onchange="syncPoolThreshold()"> 使用全局默认值 <span class="pill" id="pool-default-show">连接 1000 ms / 运算 3000 ms / 硬超时 60 s</span></label>
+    <label class="radio-row"><input type="radio" name="pool-th" value="custom" onchange="syncPoolThreshold()"> 使用自定义值</label>
+    <div id="pool-custom" class="grid hidden" style="margin-top:8px">
+      <label>连接慢阈值（ms）<input type="number" value="1500"></label>
+      <label>运算慢阈值（ms）<input type="number" value="5000"></label>
+      <label>硬超时（秒）<input type="number" value="90"></label>
+    </div>
+    <div class="hint" id="pool-effective">当前生效：连接 1000 ms / 运算 3000 ms / 硬超时 60 s（随全局默认值实时变化）</div>
+  </div>
+
+  <div class="card">
+    <h1>/config/scheduler · 任务类型适配</h1>
+    <div class="sub">扩展现有定时任务：任务类型选择「报表任务」或「质量检测任务」；质量检测任务选择检测规则而非绑定报表。</div>
+    <div class="grid">
+      <label>任务名称<input value="每日质量检测"></label>
+      <label>任务类型
+        <select id="sched-type" onchange="syncSchedType()">
+          <option value="report">报表任务（现有）</option>
+          <option value="quality" selected>质量检测任务</option>
+        </select>
+      </label>
+    </div>
+    <div id="sched-quality" style="margin-top:12px">
+      <label>检测规则<select><option>核心报表日检</option><option>全量纯读报表</option></select><span class="hint">写入动作报表不会进入规则范围；在质量检测规则页维护。</span></label>
+    </div>
+    <div id="sched-report" class="hidden" style="margin-top:12px">
+      <label>绑定报表<select><option>销售日报</option><option>渠道明细</option></select></label>
+    </div>
+    <div class="row"><button type="button" class="primary">保存</button></div>
+    <table style="margin-top:14px">
+      <thead><tr><th>任务名</th><th>类型</th><th>规则/报表</th><th>下次执行</th><th>状态</th></tr></thead>
+      <tbody>
+        <tr><td>每日质量检测</td><td><span class="badge b-info">质量检测</span></td><td>核心报表日检</td><td>2026-12-25 08:00</td><td><span class="badge b-ok">启用</span></td></tr>
+        <tr><td>日报预热</td><td><span class="badge b-muted">报表任务</span></td><td>销售日报</td><td>2026-12-25 07:30</td><td><span class="badge b-ok">启用</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+function showTab(name) {
+  document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('active', t.dataset.tab === name); });
+  document.querySelectorAll('.pane').forEach(function (p) { p.classList.toggle('active', p.id === 'pane-' + name); });
+}
+function toggleRuleForm(show) {
+  document.getElementById('rule-form').classList.toggle('hidden', !show);
+}
+function syncScope() {
+  var v = document.getElementById('rule-scope').value;
+  document.getElementById('scope-category').classList.toggle('hidden', v !== 'category');
+  document.getElementById('scope-reports').classList.toggle('hidden', v !== 'reports');
+}
+function filterRuns() {
+  var v = document.getElementById('run-filter').value;
+  document.querySelectorAll('#run-rows tr').forEach(function (tr) {
+    tr.style.display = (!v || tr.dataset.status === v) ? '' : 'none';
+  });
+}
+function filterResults() {
+  var v = document.getElementById('result-filter').value;
+  document.querySelectorAll('#result-rows tr.report-row').forEach(function (tr) {
+    var show = !v || tr.dataset.status === v;
+    tr.style.display = show ? '' : 'none';
+    var sub = tr.dataset.target && document.getElementById(tr.dataset.target);
+    if (sub && !show) sub.classList.add('hidden');
+  });
+}
+function toggleSub(id, btn) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  var hidden = el.classList.toggle('hidden');
+  if (btn) btn.textContent = hidden ? '展开子表' : '收起子表';
+}
+function openRun(id) {
+  document.getElementById('run-detail-r1').style.display = '';
+  if (id === 'r2') {
+    document.getElementById('run-detail-r1').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+  }
+}
+function demoDeleteRule() {
+  if (confirm('删除检测规则？该规则关联的计划任务将无法继续执行质量检测，历史结果保留。')) {
+    alert('演示：确认删除后规则从列表移除');
+  }
+}
+function saveSettings() {
+  var c = document.getElementById('set-connect').value;
+  var e = document.getElementById('set-exec').value;
+  var t = document.getElementById('set-timeout').value;
+  document.getElementById('pool-default-show').textContent = '连接 ' + c + ' ms / 运算 ' + e + ' ms / 硬超时 ' + t + ' s';
+  syncPoolThreshold();
+  document.getElementById('settings-saved').classList.remove('hidden');
+}
+function syncPoolThreshold() {
+  var mode = document.querySelector('input[name="pool-th"]:checked').value;
+  var custom = document.getElementById('pool-custom');
+  var show = document.getElementById('pool-default-show').textContent;
+  custom.classList.toggle('hidden', mode !== 'custom');
+  var eff = document.getElementById('pool-effective');
+  if (mode === 'default') {
+    eff.textContent = '当前生效：' + show + '（随全局默认值实时变化）';
+  } else {
+    eff.textContent = '当前生效：使用连接池自定义值（可切回全局默认值）';
+  }
+}
+function demoCleanup() {
+  var days = document.getElementById('cleanup-days').value || '0';
+  if (confirm('清理 ' + days + ' 天前的质量检测结果文件？清理后不可恢复。')) {
+    document.getElementById('cleanup-result').textContent = '演示：已清理 ' + days + ' 天前的运行记录与执行时检测记录。';
+  }
+}
+function syncSchedType() {
+  var v = document.getElementById('sched-type').value;
+  document.getElementById('sched-quality').classList.toggle('hidden', v !== 'quality');
+  document.getElementById('sched-report').classList.toggle('hidden', v !== 'report');
+}
+</script>
+</body>
+</html>
