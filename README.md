@@ -64,7 +64,7 @@ It is built for people who write SQL — developers, ops engineers, data enginee
 
 | Feature | Description |
 |---------|-------------|
-| **Connection Pool Mgmt** | Visual CRUD for MySQL connection pools with reorder and copy |
+| **Connection Pool Mgmt** | Visual CRUD for MySQL connection pools with reorder and copy; centralized HTTP / SOCKS5 proxy config, per-pool enable + proxy selection, proxy availability tests, auto-unbind on proxy deletion |
 | **User Management** | Multi-user support with salted PBKDF2-SHA-256 password hashing |
 | **Report Configuration** | Custom SQL, bind pool, page size, memo, category; with copy support |
 | **Category Tree** | Unlimited depth categories, tree-indented display, reorder/add/rename/delete |
@@ -568,7 +568,8 @@ curl -i -H "Authorization: Bearer sk-XXXX" "https://a.com/fishapi/customers.json
 
 Config overview dashboard: stat tiles, quick entries, a `grid-2` block (left: system status | right: "Import demo data (DEBUG)") and a full-width site-branding row. Each management area is its own page:
 
-- **Pools** — standalone page `/config/pools`: add/edit/delete/copy MySQL connection configs, reorder, test connection
+- **Pools** — standalone page `/config/pools`: add/edit/delete/copy MySQL connection configs, reorder, test connection; optionally enable a proxy selected from centralized proxy configs
+- **Proxy Config** — standalone page `/config/proxies`: manage HTTP / SOCKS5 proxy settings, test availability, copy/reorder/delete (deleting a proxy auto-unbinds pools)
 - **Users** — standalone page `/config/users`: add/edit/delete users, clear sessions (you cannot delete the account you are logged in with)
 - **Reports** — standalone page `/config/reports`: configure SQL queries, bound pool, default page size, category, memo
 - **Categories** — merged into `/config/reports` (left-hand collapsible category tree): unlimited-depth tree management, reorder/add/rename/delete; old address `/config/categories` redirects to `/config/reports`
@@ -647,6 +648,7 @@ SqlReport/
 ├── app_config.example.json# Config file template
 ├── config_db.py           # Config database DAL, dual-engine schema and migrations
 ├── query_executor.py      # MySQL execution + bounded connection pool (?→%s placeholder conversion)
+├── mysql_proxy.py         # Optional HTTP CONNECT / SOCKS5 proxy tunnel and proxy availability probe
 ├── render.py              # Single source of all UI (CSS / JS / HTML builders)
 ├── filter_help.py         # Filter syntax help text (single source)
 ├── scheduler.py           # In-process scheduled-task thread

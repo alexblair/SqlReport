@@ -19,6 +19,7 @@ import time
 from typing import Optional
 
 import static_cache
+import mysql_proxy
 
 from app_config import get_active_db_config as _get_active_db_config
 
@@ -141,7 +142,25 @@ _SQLITE_SCHEMA = """
         user        TEXT    NOT NULL,
         password    TEXT    NOT NULL,
         database    TEXT    NOT NULL,
+        proxy_id    INTEGER,
+        proxy_enabled  INTEGER NOT NULL DEFAULT 0,
+        proxy_type     TEXT    NOT NULL DEFAULT 'http',
+        proxy_host     TEXT    NOT NULL DEFAULT '',
+        proxy_port     INTEGER NOT NULL DEFAULT 0,
+        proxy_user     TEXT    NOT NULL DEFAULT '',
+        proxy_password TEXT    NOT NULL DEFAULT '',
         sort_order  INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS proxies (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        name            TEXT    UNIQUE NOT NULL,
+        proxy_type      TEXT    NOT NULL DEFAULT 'http',
+        proxy_host      TEXT    NOT NULL,
+        proxy_port      INTEGER NOT NULL,
+        proxy_user      TEXT    NOT NULL DEFAULT '',
+        proxy_password  TEXT    NOT NULL DEFAULT '',
+        sort_order      INTEGER NOT NULL DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS users (
@@ -229,7 +248,25 @@ _MYSQL_SCHEMA = """
         user        VARCHAR(255) NOT NULL,
         password    VARCHAR(255) NOT NULL,
         `database`  VARCHAR(255) NOT NULL,
+        proxy_id    INTEGER NULL,
+        proxy_enabled  TINYINT NOT NULL DEFAULT 0,
+        proxy_type     VARCHAR(16) NOT NULL DEFAULT 'http',
+        proxy_host     VARCHAR(255) NOT NULL DEFAULT '',
+        proxy_port     INTEGER NOT NULL DEFAULT 0,
+        proxy_user     VARCHAR(255) NOT NULL DEFAULT '',
+        proxy_password VARCHAR(255) NOT NULL DEFAULT '',
         sort_order  INTEGER NOT NULL DEFAULT 0
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+    CREATE TABLE IF NOT EXISTS proxies (
+        id              INTEGER AUTO_INCREMENT PRIMARY KEY,
+        name            VARCHAR(255) UNIQUE NOT NULL,
+        proxy_type      VARCHAR(16) NOT NULL DEFAULT 'http',
+        proxy_host      VARCHAR(255) NOT NULL,
+        proxy_port      INTEGER NOT NULL,
+        proxy_user      VARCHAR(255) NOT NULL DEFAULT '',
+        proxy_password  VARCHAR(255) NOT NULL DEFAULT '',
+        sort_order      INTEGER NOT NULL DEFAULT 0
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
     CREATE TABLE IF NOT EXISTS users (
@@ -346,6 +383,112 @@ def init_db(conn) -> None:
         _init_mysql_migrations(conn)
     else:
         _init_sqlite_migrations(conn)
+
+
+def _migrate_legacy_pools_to_proxies(conn) -> int:
+    """迁移 19：把旧连接池内联代理配置收敛为集中 proxies 记录并绑定 proxy_id。
+
+    相同 (类型/主机/端口/用户名/密码) 的旧配置自动去重为同一条代理；无效的
+    旧配置（主机空或端口非法）将连接池代理开关置 0（保持连接池本身可用）。
+    """
+    rows = conn.execute(
+        "SELECT id, name, proxy_enabled, proxy_type, proxy_host, proxy_port, "
+        "proxy_user, proxy_password FROM connection_pools "
+        "WHERE proxy_id IS NULL AND proxy_enabled=1 ORDER BY sort_order, id"
+    ).fetchall()
+    if not rows:
+        return 0
+    existing = conn.execute(
+        "SELECT id, proxy_type, proxy_host, proxy_port, proxy_user, proxy_password "
+        "FROM proxies ORDER BY id").fetchall()
+
+    def _get(row, key, idx=None):
+        try:
+            return row[key]
+        except (KeyError, IndexError, TypeError):
+            if idx is not None:
+                try:
+                    return row[idx]
+                except (KeyError, IndexError, TypeError):
+                    return None
+            return None
+
+    def _row_dict(row):
+        try:
+            return dict(row)
+        except (TypeError, ValueError):
+            return {}
+
+    def _sig(ptype, host, port, user, password):
+        p = mysql_proxy.proxy_config_from_dict({
+            "proxy_enabled": 1, "proxy_type": ptype, "proxy_host": host,
+            "proxy_port": port, "proxy_user": user, "proxy_password": password})
+        return (p["type"], p["host"], p["port"], p["user"], p["password"])
+
+    by_sig = {}
+    names = set()
+    for r in existing:
+        p = mysql_proxy.proxy_config_from_dict({
+            "proxy_enabled": 1, "proxy_type": mysql_proxy.normalize_proxy_type(
+                _get(r, "proxy_type", 1)),
+            "proxy_host": _get(r, "proxy_host", 2) or "",
+            "proxy_port": _get(r, "proxy_port", 3) or 0,
+            "proxy_user": _get(r, "proxy_user", 4) or "",
+            "proxy_password": _get(r, "proxy_password", 5) or "",
+        })
+        by_sig[_sig(p["type"], p["host"], p["port"], p["user"], p["password"])] = (
+            _get(r, "id", 0))
+        # 名称去重集合（用 id 对应名称不参与，名称冲突通过下方 SELECT 再查）
+    name_rows = conn.execute("SELECT name FROM proxies").fetchall()
+    names = {str(_get(r, "name", 0) or "") for r in name_rows}
+    max_order_row = conn.execute(
+        "SELECT COALESCE(MAX(sort_order), 0) FROM proxies").fetchone()
+    try:
+        max_order = int(max_order_row[0]) if max_order_row else 0
+    except (TypeError, ValueError, IndexError, KeyError):
+        max_order = 0
+
+    migrated = 0
+    for row in rows:
+        d = _row_dict(row)
+        pool_id = d.get("id") if d else _get(row, "id", 0)
+        raw_cfg = {
+            "proxy_enabled": 1,
+            "proxy_type": d.get("proxy_type") if d else _get(row, "proxy_type", 3),
+            "proxy_host": d.get("proxy_host") if d else _get(row, "proxy_host", 4),
+            "proxy_port": d.get("proxy_port") if d else _get(row, "proxy_port", 5),
+            "proxy_user": d.get("proxy_user") if d else _get(row, "proxy_user", 6),
+            "proxy_password": d.get("proxy_password") if d else _get(row, "proxy_password", 7),
+        }
+        p = mysql_proxy.proxy_config_from_dict(raw_cfg)
+        if not p["host"] or p["port"] < 1 or p["port"] > 65535:
+            conn.execute("UPDATE connection_pools SET proxy_enabled=0 WHERE id=?",
+                         (pool_id,))
+            continue
+        key = _sig(p["type"], p["host"], p["port"], p["user"], p["password"])
+        proxy_id = by_sig.get(key)
+        if proxy_id is None:
+            label = mysql_proxy.PROXY_TYPE_LABELS.get(p["type"], p["type"].upper())
+            base = f"{label} {p['host']}:{p['port']}"
+            name = base
+            n = 2
+            while name in names:
+                name = f"{base} ({n})"
+                n += 1
+            names.add(name)
+            max_order += 1
+            cur = conn.execute(
+                "INSERT INTO proxies (name,proxy_type,proxy_host,proxy_port,"
+                "proxy_user,proxy_password,sort_order) VALUES (?,?,?,?,?,?,?)",
+                (name, p["type"], p["host"], p["port"], p["user"], p["password"],
+                 max_order))
+            proxy_id = cur.lastrowid
+            by_sig[key] = proxy_id
+        conn.execute(
+            "UPDATE connection_pools SET proxy_id=?, proxy_enabled=1 WHERE id=?",
+            (proxy_id, pool_id))
+        migrated += 1
+    return migrated
 
 
 def _init_sqlite_migrations(conn) -> None:
@@ -749,6 +892,48 @@ def _init_sqlite_migrations(conn) -> None:
         # 迁移失败静默吞掉会导致下次启动反复重试同一失败段（2026-08-23
         # 审查）：必须留痕，便于定位卡死的升级路径。
         logging.exception("迁移 17（SQLite 表重建）失败，已回滚")
+    # ---- 迁移 18：连接池代理配置（HTTP / SOCKS5）----
+    try:
+        cursor = conn.execute("PRAGMA table_info(connection_pools)")
+        pool_cols = {row[1] for row in cursor.fetchall()}
+        proxy_columns = [
+            ("proxy_enabled", "INTEGER NOT NULL DEFAULT 0"),
+            ("proxy_type", "TEXT NOT NULL DEFAULT 'http'"),
+            ("proxy_host", "TEXT NOT NULL DEFAULT ''"),
+            ("proxy_port", "INTEGER NOT NULL DEFAULT 0"),
+            ("proxy_user", "TEXT NOT NULL DEFAULT ''"),
+            ("proxy_password", "TEXT NOT NULL DEFAULT ''"),
+        ]
+        for col_name, col_ddl in proxy_columns:
+            if col_name not in pool_cols:
+                conn.execute(
+                    f"ALTER TABLE connection_pools ADD COLUMN {col_name} {col_ddl}")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        logging.exception("迁移 18（连接池代理列）失败，已回滚")
+    # ---- 迁移 19：集中代理配置表 + 连接池 proxy_id + 旧内联代理迁移 ----
+    try:
+        conn.execute("""CREATE TABLE IF NOT EXISTS proxies (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            name            TEXT    UNIQUE NOT NULL,
+            proxy_type      TEXT    NOT NULL DEFAULT 'http',
+            proxy_host      TEXT    NOT NULL,
+            proxy_port      INTEGER NOT NULL,
+            proxy_user      TEXT    NOT NULL DEFAULT '',
+            proxy_password  TEXT    NOT NULL DEFAULT '',
+            sort_order      INTEGER NOT NULL DEFAULT 0
+        )""")
+        cursor = conn.execute("PRAGMA table_info(connection_pools)")
+        pool_cols = {row[1] for row in cursor.fetchall()}
+        if "proxy_id" not in pool_cols:
+            conn.execute("ALTER TABLE connection_pools ADD COLUMN proxy_id INTEGER")
+        conn.commit()
+        _migrate_legacy_pools_to_proxies(conn)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        logging.exception("迁移 19（集中代理配置表）失败，已回滚")
     # ---- 预留：后续批次 ADD COLUMN 幂等段写于此（同一迁移批次）----
 
 
@@ -1163,55 +1348,239 @@ def _init_mysql_migrations(conn) -> None:
         conn.rollback()
         # 同 SQLite 段：迁移失败必须留痕（否则反复重试无迹可循）
         logging.exception("迁移 17（MySQL 列改造）失败，已回滚")
+    # ---- 迁移 18：连接池代理配置（HTTP / SOCKS5）----
+    try:
+        cursor = conn.execute("SHOW COLUMNS FROM connection_pools")
+        pool_cols = {row[0] for row in cursor.fetchall()}
+        proxy_columns = [
+            ("proxy_enabled", "TINYINT NOT NULL DEFAULT 0"),
+            ("proxy_type", "VARCHAR(16) NOT NULL DEFAULT 'http'"),
+            ("proxy_host", "VARCHAR(255) NOT NULL DEFAULT ''"),
+            ("proxy_port", "INTEGER NOT NULL DEFAULT 0"),
+            ("proxy_user", "VARCHAR(255) NOT NULL DEFAULT ''"),
+            ("proxy_password", "VARCHAR(255) NOT NULL DEFAULT ''"),
+        ]
+        for col_name, col_ddl in proxy_columns:
+            if col_name not in pool_cols:
+                conn.execute(
+                    f"ALTER TABLE connection_pools ADD COLUMN {col_name} {col_ddl}")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        logging.exception("迁移 18（连接池代理列）失败，已回滚")
+    # ---- 迁移 19：集中代理配置表 + 连接池 proxy_id + 旧内联代理迁移 ----
+    try:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS proxies ("
+            "id INTEGER AUTO_INCREMENT PRIMARY KEY, "
+            "name VARCHAR(255) UNIQUE NOT NULL, "
+            "proxy_type VARCHAR(16) NOT NULL DEFAULT 'http', "
+            "proxy_host VARCHAR(255) NOT NULL, "
+            "proxy_port INTEGER NOT NULL, "
+            "proxy_user VARCHAR(255) NOT NULL DEFAULT '', "
+            "proxy_password VARCHAR(255) NOT NULL DEFAULT '', "
+            "sort_order INTEGER NOT NULL DEFAULT 0"
+            ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")
+        cursor = conn.execute("SHOW COLUMNS FROM connection_pools")
+        pool_cols = {row[0] for row in cursor.fetchall()}
+        if "proxy_id" not in pool_cols:
+            conn.execute(
+                "ALTER TABLE connection_pools ADD COLUMN proxy_id INTEGER NULL")
+        conn.commit()
+        _migrate_legacy_pools_to_proxies(conn)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        logging.exception("迁移 19（集中代理配置表）失败，已回滚")
     # ---- 预留：后续批次 ADD COLUMN 幂等段写于此（同一迁移批次）----
 
 
 # ---------------------------------------------------------------------------
-# 连接池 CRUD
+# 集中代理配置 CRUD
 # ---------------------------------------------------------------------------
+
+def _normalize_proxy_fields(proxy_type, proxy_host, proxy_port,
+                            proxy_user, proxy_password):
+    p = mysql_proxy.proxy_config_from_dict({
+        "proxy_enabled": 1,
+        "proxy_type": proxy_type,
+        "proxy_host": proxy_host,
+        "proxy_port": proxy_port,
+        "proxy_user": proxy_user,
+        "proxy_password": proxy_password,
+    })
+    return (p["type"], p["host"], p["port"], p["user"], p["password"])
+
+
+def _pool_proxy_ids(proxy_enabled, proxy_id):
+    enabled = 1 if str(proxy_enabled or "").strip().lower() in ("1", "true", "yes", "on") else 0
+    try:
+        pid = int(proxy_id or 0)
+    except (TypeError, ValueError):
+        pid = 0
+    return enabled, (pid or None)
+
+
+def _sanitize_pool_audit(pool: dict | None) -> dict | None:
+    if not pool:
+        return pool
+    return {k: v for k, v in pool.items() if k not in ("password", "proxy_password")}
+
+
+# ---- 集中代理配置 CRUD ----
+
+def add_proxy(conn, name: str, proxy_type: str, proxy_host: str,
+              proxy_port: int, proxy_user: str, proxy_password: str,
+              session_user=None) -> int:
+    """新增集中代理配置，返回自增 id。"""
+    ptype, phost, pport, puser, ppass = _normalize_proxy_fields(
+        proxy_type, proxy_host, proxy_port, proxy_user, proxy_password)
+    max_order = conn.execute(
+        "SELECT COALESCE(MAX(sort_order), 0) FROM proxies").fetchone()[0]
+    cur = conn.execute(
+        "INSERT INTO proxies (name,proxy_type,proxy_host,proxy_port,"
+        "proxy_user,proxy_password,sort_order) VALUES (?,?,?,?,?,?,?)",
+        (str(name or "").strip(), ptype, phost, pport, puser, ppass, max_order + 1))
+    conn.commit()
+    _write_audit_log(session_user, "create_proxy", "proxy", cur.lastrowid, name,
+                     after_value={"name": str(name or "").strip(),
+                                  "proxy_type": ptype, "proxy_host": phost,
+                                  "proxy_port": pport, "proxy_user": puser})
+    return cur.lastrowid
+
+
+def get_proxy(conn, proxy_id) -> Optional[dict]:
+    row = conn.execute("SELECT * FROM proxies WHERE id=?", (proxy_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def get_all_proxies(conn) -> list[dict]:
+    rows = conn.execute("SELECT * FROM proxies ORDER BY sort_order, id").fetchall()
+    return [dict(r) for r in rows]
+
+
+def update_proxy(conn, proxy_id: int, name: str, proxy_type: str,
+                 proxy_host: str, proxy_port: int, proxy_user: str,
+                 proxy_password: str, session_user=None) -> bool:
+    ptype, phost, pport, puser, ppass = _normalize_proxy_fields(
+        proxy_type, proxy_host, proxy_port, proxy_user, proxy_password)
+    before = get_proxy(conn, proxy_id) if session_user else None
+    cur = conn.execute(
+        "UPDATE proxies SET name=?,proxy_type=?,proxy_host=?,proxy_port=?,"
+        "proxy_user=?,proxy_password=? WHERE id=?",
+        (str(name or "").strip(), ptype, phost, pport, puser, ppass, proxy_id))
+    conn.commit()
+    _write_audit_log(session_user, "update_proxy", "proxy", proxy_id, name,
+                     before_value=_sanitize_pool_audit(before),
+                     after_value={"name": str(name or "").strip(),
+                                  "proxy_type": ptype, "proxy_host": phost,
+                                  "proxy_port": pport, "proxy_user": puser})
+    return cur.rowcount > 0
+
+
+def delete_proxy(conn, proxy_id: int, session_user=None) -> bool:
+    """删除集中代理；所有绑定该代理的连接池自动解除绑定（proxy_id=NULL, proxy_enabled=0）。"""
+    before = get_proxy(conn, proxy_id) if session_user else None
+    try:
+        conn.execute(
+            "UPDATE connection_pools SET proxy_id=NULL, proxy_enabled=0 "
+            "WHERE proxy_id=?", (proxy_id,))
+    except Exception:
+        pass
+    cur = conn.execute("DELETE FROM proxies WHERE id=?", (proxy_id,))
+    conn.commit()
+    _write_audit_log(session_user, "delete_proxy", "proxy", proxy_id,
+                     before.get("name") if before else None,
+                     before_value=_sanitize_pool_audit(before))
+    return cur.rowcount > 0
+
+
+def move_proxy(conn, proxy_id: int, direction: str, session_user=None) -> bool:
+    return _move_item(conn, get_all_proxies, "proxies", proxy_id,
+                      direction, "move_proxy", "proxy", session_user)
+
+
+def count_pools_by_proxy(conn) -> dict[int, int]:
+    """按代理聚合关联连接池数（删除前披露解绑范围）。"""
+    rows = conn.execute(
+        "SELECT proxy_id, COUNT(*) AS cnt FROM connection_pools "
+        "WHERE proxy_id IS NOT NULL GROUP BY proxy_id").fetchall()
+    return {int(r["proxy_id"]): int(r["cnt"]) for r in rows}
+
+
+# ---- 连接池 CRUD ----
+
+_POOL_SELECT = (
+    "SELECT p.id, p.name, p.host, p.port, p.user, p.password, p.`database`, "
+    "p.proxy_enabled, p.proxy_id, p.sort_order, "
+    "x.name AS proxy_name, x.proxy_type AS proxy_type, "
+    "x.proxy_host AS proxy_host, x.proxy_port AS proxy_port, "
+    "x.proxy_user AS proxy_user, x.proxy_password AS proxy_password "
+    "FROM connection_pools p LEFT JOIN proxies x ON x.id = p.proxy_id"
+)
+
 
 def add_pool(conn, name: str, host: str, port: int,
              user: str, password: str, database: str,
-             session_user=None) -> int:
-    """新增一个 MySQL 连接池配置，返回自增 id。自动分配 sort_order。"""
+             session_user=None, proxy_enabled: int = 0,
+             proxy_id: int = 0) -> int:
+    """新增一个 MySQL 连接池配置，返回自增 id。自动分配 sort_order。
+
+    proxy_enabled + proxy_id 决定是否走集中代理；旧内联代理字段不再写入。
+    """
+    proxy_enabled, proxy_id = _pool_proxy_ids(proxy_enabled, proxy_id)
     max_order = conn.execute("SELECT COALESCE(MAX(sort_order), 0) FROM connection_pools").fetchone()[0]
     cur = conn.execute(
-        "INSERT INTO connection_pools (name,host,port,user,password,`database`,sort_order) VALUES (?,?,?,?,?,?,?)",
-        (name, host, port, user, password, database, max_order + 1),
+        "INSERT INTO connection_pools "
+        "(name,host,port,user,password,`database`,proxy_enabled,proxy_id,sort_order) "
+        "VALUES (?,?,?,?,?,?,?,?,?)",
+        (name, host, port, user, password, database,
+         proxy_enabled, proxy_id, max_order + 1),
     )
     conn.commit()
     _write_audit_log(session_user, "create_pool", "pool", cur.lastrowid, name,
-                     after_value={"name": name, "host": host, "port": port, "user": user, "database": database})
+                     after_value={"name": name, "host": host, "port": port,
+                                  "user": user, "database": database,
+                                  "proxy_enabled": proxy_enabled,
+                                  "proxy_id": proxy_id})
     return cur.lastrowid
 
 
 def get_pool(conn, pool_id) -> Optional[dict]:
-    """根据 id 查询单个连接池配置，不存在返回 None。"""
+    """根据 id 查询单个连接池配置（合并绑定代理信息），不存在返回 None。"""
     row = conn.execute(
-        "SELECT * FROM connection_pools WHERE id=?", (pool_id,)
+        _POOL_SELECT + " WHERE p.id=?", (pool_id,)
     ).fetchone()
     return dict(row) if row else None
 
 
 def get_all_pools(conn) -> list[dict]:
-    """返回所有连接池配置列表（按 sort_order 排序）。"""
-    rows = conn.execute("SELECT * FROM connection_pools ORDER BY sort_order, id").fetchall()
+    """返回所有连接池配置列表（合并绑定代理信息，按 sort_order 排序）。"""
+    rows = conn.execute(
+        _POOL_SELECT + " ORDER BY p.sort_order, p.id").fetchall()
     return [dict(r) for r in rows]
 
 
 def update_pool(conn, pool_id: int, name: str, host: str,
                 port: int, user: str, password: str, database: str,
-                session_user=None) -> bool:
+                session_user=None, proxy_enabled: int = 0,
+                proxy_id: int = 0) -> bool:
     """更新连接池配置，影响行数 >0 返回 True。"""
     before = get_pool(conn, pool_id) if session_user else None
+    proxy_enabled, proxy_id = _pool_proxy_ids(proxy_enabled, proxy_id)
     cur = conn.execute(
-        "UPDATE connection_pools SET name=?,host=?,port=?,user=?,password=?,`database`=? WHERE id=?",
-        (name, host, port, user, password, database, pool_id),
+        "UPDATE connection_pools SET name=?,host=?,port=?,user=?,password=?,"
+        "`database`=?,proxy_enabled=?,proxy_id=? WHERE id=?",
+        (name, host, port, user, password, database,
+         proxy_enabled, proxy_id, pool_id),
     )
     conn.commit()
     _write_audit_log(session_user, "update_pool", "pool", pool_id, name,
-                     before_value=before,
-                     after_value={"name": name, "host": host, "port": port, "user": user, "database": database})
+                     before_value=_sanitize_pool_audit(before),
+                     after_value={"name": name, "host": host, "port": port,
+                                  "user": user, "database": database,
+                                  "proxy_enabled": proxy_enabled,
+                                  "proxy_id": proxy_id})
     return cur.rowcount > 0
 
 
@@ -1245,7 +1614,7 @@ def delete_pool(conn, pool_id: int, session_user=None) -> bool:
     conn.commit()
     _write_audit_log(session_user, "delete_pool", "pool", pool_id,
                      before.get("name") if before else None,
-                     before_value=before)
+                     before_value=_sanitize_pool_audit(before))
     return cur.rowcount > 0
 
 

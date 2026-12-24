@@ -14,6 +14,7 @@ query_executor.py — MySQL 查询执行器
 
 import threading
 
+import mysql_proxy
 
 
 # ---------------------------------------------------------------------------
@@ -268,7 +269,7 @@ def _config_pool_key(cfg: dict) -> tuple:
     """
     return (cfg.get("host", "127.0.0.1"), int(cfg.get("port", 3306)),
             cfg.get("user", "root"), cfg.get("database", "sqlreport_config"),
-            cfg.get("socket") or "")
+            cfg.get("socket") or "", mysql_proxy.proxy_signature(cfg))
 
 
 def _take_from_config_pool(key: tuple):
@@ -387,7 +388,11 @@ def _connect_mysql_config() -> _MySQLConnection:
             config["unix_socket"] = cfg["socket"]
         elif config["host"] == "localhost":
             config["host"] = "127.0.0.1"
-        raw = mysql.connector.connect(**config)
+        if mysql_proxy.is_proxy_enabled(cfg):
+            # 配置库条目也可选配代理（proxy_enabled/proxy_type/proxy_host/...）
+            raw = mysql_proxy.connect_with_proxy(config, cfg)
+        else:
+            raw = mysql.connector.connect(**config)
     return _ConfigConnection(raw, pool_key)
 
 
@@ -417,6 +422,9 @@ def _new_raw_connection(pool_config: dict, read_timeout: int | None = None):
     if config["host"] == "localhost":
         config["host"] = "127.0.0.1"
 
+    if mysql_proxy.is_proxy_enabled(pool_config):
+        # 启用代理时必须使用可替换底层 socket 的纯 Python 连接实现
+        return mysql_proxy.connect_with_proxy(config, pool_config)
     return mysql.connector.connect(**config)
 
 
@@ -442,7 +450,8 @@ def _pool_key(pool_config: dict, read_timeout: int | None) -> tuple:
     这是语义错误，不是性能问题。
     """
     return (pool_config["host"], int(pool_config["port"]),
-            pool_config["user"], pool_config["database"], read_timeout)
+            pool_config["user"], pool_config["database"], read_timeout,
+            mysql_proxy.proxy_signature(pool_config))
 
 
 def _is_alive(raw) -> bool:

@@ -45,7 +45,13 @@
             "port": 3306,
             "user": "root",
             "password": "your_password",
-            "database": "sqlreport_config"
+            "database": "sqlreport_config",
+            "proxy_enabled": false,
+            "proxy_type": "http",
+            "proxy_host": "",
+            "proxy_port": 0,
+            "proxy_user": "",
+            "proxy_password": ""
         },
         {
             "enable": false,

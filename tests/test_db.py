@@ -58,8 +58,12 @@ class TestConnectionPoolCRUD(unittest.TestCase):
                 user TEXT NOT NULL,
                 password TEXT NOT NULL,
                 database TEXT NOT NULL,
-                sort_order INTEGER NOT NULL DEFAULT 0
-            );
+                proxy_id INTEGER, sort_order INTEGER NOT NULL DEFAULT 0, proxy_enabled INTEGER NOT NULL DEFAULT 0, proxy_type TEXT NOT NULL DEFAULT 'http', proxy_host TEXT NOT NULL DEFAULT '', proxy_port INTEGER NOT NULL DEFAULT 0, proxy_user TEXT NOT NULL DEFAULT '', proxy_password TEXT NOT NULL DEFAULT '');
+        CREATE TABLE IF NOT EXISTS proxies (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL,
+            proxy_type TEXT NOT NULL DEFAULT 'http', proxy_host TEXT NOT NULL,
+            proxy_port INTEGER NOT NULL, proxy_user TEXT NOT NULL DEFAULT '',
+            proxy_password TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0);
         """)
 
     def tearDown(self):
@@ -179,7 +183,12 @@ class TestReportCRUD(unittest.TestCase):
                 user TEXT NOT NULL,
                 password TEXT NOT NULL,
                 database TEXT NOT NULL,
-                sort_order INTEGER NOT NULL DEFAULT 0);
+                proxy_id INTEGER, sort_order INTEGER NOT NULL DEFAULT 0, proxy_enabled INTEGER NOT NULL DEFAULT 0, proxy_type TEXT NOT NULL DEFAULT 'http', proxy_host TEXT NOT NULL DEFAULT '', proxy_port INTEGER NOT NULL DEFAULT 0, proxy_user TEXT NOT NULL DEFAULT '', proxy_password TEXT NOT NULL DEFAULT '');
+        CREATE TABLE IF NOT EXISTS proxies (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL,
+            proxy_type TEXT NOT NULL DEFAULT 'http', proxy_host TEXT NOT NULL,
+            proxy_port INTEGER NOT NULL, proxy_user TEXT NOT NULL DEFAULT '',
+            proxy_password TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE report_categories (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT UNIQUE NOT NULL,
@@ -434,7 +443,12 @@ class TestSortingSQL(unittest.TestCase):
                 user TEXT NOT NULL,
                 password TEXT NOT NULL,
                 database TEXT NOT NULL,
-                sort_order INTEGER NOT NULL DEFAULT 0);
+                proxy_id INTEGER, sort_order INTEGER NOT NULL DEFAULT 0, proxy_enabled INTEGER NOT NULL DEFAULT 0, proxy_type TEXT NOT NULL DEFAULT 'http', proxy_host TEXT NOT NULL DEFAULT '', proxy_port INTEGER NOT NULL DEFAULT 0, proxy_user TEXT NOT NULL DEFAULT '', proxy_password TEXT NOT NULL DEFAULT '');
+        CREATE TABLE IF NOT EXISTS proxies (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL,
+            proxy_type TEXT NOT NULL DEFAULT 'http', proxy_host TEXT NOT NULL,
+            proxy_port INTEGER NOT NULL, proxy_user TEXT NOT NULL DEFAULT '',
+            proxy_password TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE report_categories (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT UNIQUE NOT NULL,
@@ -592,7 +606,12 @@ def _create_legacy_schema(conn, with_pool_notnull=False):
             user TEXT NOT NULL,
             password TEXT NOT NULL,
             database TEXT NOT NULL,
-            sort_order INTEGER NOT NULL DEFAULT 0);
+            proxy_id INTEGER, sort_order INTEGER NOT NULL DEFAULT 0, proxy_enabled INTEGER NOT NULL DEFAULT 0, proxy_type TEXT NOT NULL DEFAULT 'http', proxy_host TEXT NOT NULL DEFAULT '', proxy_port INTEGER NOT NULL DEFAULT 0, proxy_user TEXT NOT NULL DEFAULT '', proxy_password TEXT NOT NULL DEFAULT '');
+        CREATE TABLE IF NOT EXISTS proxies (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL,
+            proxy_type TEXT NOT NULL DEFAULT 'http', proxy_host TEXT NOT NULL,
+            proxy_port INTEGER NOT NULL, proxy_user TEXT NOT NULL DEFAULT '',
+            proxy_password TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT UNIQUE NOT NULL,

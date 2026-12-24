@@ -1,27 +1,27 @@
-"""config.py 拆分：连接池配置实体：列表/表单页、增删改复制与连通性测试（B9-2 纯搬移，逻辑零改动）。
+"""config.py 拆分：连接池配置实体：列表/表单页、增删改复制与连通性测试。
 
-共享助手与模块级常量仍留在 config.py；本模块通过 `import config` 在调用期按
-属性访问它们（`config.<helper>`），因此 config.py 末尾的再导出块必须保留。
+连接池只管理「是否启用代理」+「绑定哪个集中代理（proxy_id）」；代理参数在
+/config/proxies 集中维护。删除代理时 config_db.delete_proxy 会自动解除绑定。
 """
 import config  # noqa: F401  # 共享助手/常量仍在 config.py，调用期解析
+import json
 import logging
 import urllib.parse
 import db
+import mysql_proxy
 from render import build_pool_form_html, build_pool_section_html, render_page_header, render_page_footer, build_flash_html
 
+
 def _render_pool_form(pool: dict = None, copy_mode: bool = False, is_edit: bool = None,
-                      prefill_copy_suffix: bool = True) -> str:
+                      prefill_copy_suffix: bool = True, proxies: list = None) -> str:
     """渲染连接池编辑/新增/复制表单"""
     return build_pool_form_html(pool, copy_mode, is_edit=is_edit,
-                                prefill_copy_suffix=prefill_copy_suffix)
+                                prefill_copy_suffix=prefill_copy_suffix,
+                                proxies=proxies)
 
 
 def _render_pool_section(conn) -> str:
-    """渲染连接池配置列表（含复制、排序）
-
-    批次2#6：删除确认弹窗披露各池关联报表数（破坏半径前置披露）。
-    R2 P9：关联报表列在渲染层由 get_all_reports 按 pool_id 分组（不改 DB）。
-    """
+    """渲染连接池配置列表（含复制、排序；db.get_all_pools 已合并绑定代理信息）"""
     pools = db.get_all_pools(conn)
     pool_reports: dict[int, list[dict]] = {}
     for rpt in db.get_all_reports(conn):
@@ -46,7 +46,8 @@ def render_pools_page(conn, flash: str = None) -> str:
         '<div class="page-head"><div><h1>连接池</h1>'
         '<div class="sub">MySQL 连接配置 · 报表运行的数据源</div></div>'
         '<div class="actions">'
-        '<a class="btn btn-primary" href="/config/pools/add">+ 新增连接池</a></div></div>'
+        '<a class="btn btn-primary" href="/config/pools/add">+ 新增连接池</a>'
+        '<a class="btn btn-outline" href="/config/proxies">代理配置</a></div></div>'
         + flash_html + _render_pool_section(conn))
     body += render_page_footer()
     return body
@@ -65,24 +66,71 @@ def render_pool_form_page(conn, pool_id: int = None, flash: str = None, copy_mod
         return config.render_overview(conn, flash="错误: 连接池不存在")
     is_edit = pool_id is not None and not copy_mode
     flash_html = build_flash_html(flash) if flash else ""
+    try:
+        proxies = db.get_all_proxies(conn)
+    except Exception:
+        proxies = []
     return (render_page_header(title="SqlReport - 配置", active_nav="config-pools", extra_css=config._CONFIG_EXTRA_CSS)
             + flash_html + _render_pool_form(pool, copy_mode, is_edit=is_edit,
-                                             prefill_copy_suffix=not echo_pool) + render_page_footer())
+                                             prefill_copy_suffix=not echo_pool,
+                                             proxies=proxies) + render_page_footer())
 
 
 def _pool_from_form(data: dict, pool_id: int = None) -> dict:
     """从表单数据构造临时连接池 dict（保存失败时表单回显用户原输入）。"""
-    pool = {
-        "id": pool_id,  # 批次3#12：测试连接 hidden 字段需要 id 键恒存在
+    return {
+        "id": pool_id,
         "name": data.get("name", ""),
         "host": data.get("host", ""),
         "port": data.get("port", "3306"),
         "user": data.get("user", ""),
-        # 密码不回显（批次3#12）：失败回显时同样留空
         "password": "",
         "database": data.get("database", ""),
+        "proxy_enabled": 1 if mysql_proxy.is_proxy_enabled(data) else 0,
+        "proxy_id": data.get("proxy_id", ""),
     }
-    return pool
+
+
+def _load_existing_pool(conn, data: dict) -> tuple[int | None, dict | None]:
+    try:
+        pool_id = int(data.get("pool_id") or 0) or None
+    except (TypeError, ValueError):
+        pool_id = None
+    existing = db.get_pool(conn, pool_id) if pool_id else None
+    return pool_id, existing
+
+
+def _pool_test_respond(data: dict, flash_msg: str, ok: bool,
+                       pool_id: int | None = None) -> tuple[int, str, dict]:
+    """连接/代理测试的响应：AJAX 返回 JSON，否则 302 回跳表单页。"""
+    if (data.get("test_ajax") or "").strip() == "1":
+        return (200, json.dumps({"ok": ok, "flash": flash_msg}, ensure_ascii=False),
+                {"Content-Type": "application/json; charset=utf-8"})
+    back_url = f"/config/pools/{pool_id}/edit" if pool_id else "/config/pools/add"
+    return 302, f"{back_url}?flash={urllib.parse.quote(flash_msg)}", {}
+
+
+def _resolve_pool_proxy(conn, data: dict
+                        ) -> tuple[dict | None, dict | None, str | None]:
+    """解析连接池表单的集中代理选择，返回 (selection, proxy_row, error)。"""
+    enabled = 1 if mysql_proxy.is_proxy_enabled(data) else 0
+    raw_id = data.get("proxy_id")
+    try:
+        proxy_id = int(str(raw_id).strip()) if raw_id not in (None, "") else 0
+    except (TypeError, ValueError):
+        return None, None, "错误: 代理选择无效"
+    proxy = db.get_proxy(conn, proxy_id) if proxy_id else None
+    if proxy_id and not proxy:
+        return None, None, "错误: 所选代理不存在，请重新选择"
+    if enabled and not proxy:
+        return None, None, "错误: 启用代理时必须选择一个可用代理"
+    if proxy is not None:
+        pcfg = mysql_proxy.proxy_config_from_row(proxy)
+        err = mysql_proxy.proxy_config_error(pcfg)
+        if err:
+            return None, proxy, f"错误: 所选代理配置无效——{err}"
+    selection = {"proxy_enabled": enabled, "proxy_id": proxy_id if proxy else 0}
+    return selection, proxy, None
 
 
 def _pool_test_error_hint(e: Exception) -> tuple[str, str]:
@@ -95,83 +143,109 @@ def _pool_test_error_hint(e: Exception) -> tuple[str, str]:
 
 
 def handle_pool_test(conn, form_body: str, session_user=None) -> tuple[int, str]:
-    """处理「测试连接」表单提交（spec ux-optimization 批次3#12）。
-
-    用当前表单填写的信息试连一次 MySQL（短超时），不落库；
-    结果以 flash 回跳回来源页。编辑态密码留空时沿用库中旧密码
-    （与 handle_pool_edit 的空值语义一致——否则「没改密码」的池
-    永远测不通）。驱动未安装 / 参数缺失同样返回 flash 而非 500。
-
-    批次(本次): 若请求为 AJAX（前端「测试连接」按钮经 fetch 提交，
-    携带 test_ajax=1），则返回 JSON 且**不跳转、不刷新页面**，
-    表单已填内容得以保留；否则仍走 302 回跳表单页（兼容无 JS 环境）。
-    """
+    """处理「测试连接」表单提交（不落库；勾选代理时走所选集中代理）。"""
     data = config._parse_form_data(form_body)
     host = (data.get("host") or "").strip()
     port_raw = (data.get("port") or "").strip()
     user = (data.get("user") or "").strip()
     database = (data.get("database") or "").strip()
     password = data.get("password") or ""
-    pool_id = None
-    try:
-        pool_id = int(data.get("pool_id") or 0) or None
-    except (TypeError, ValueError):
-        pool_id = None
+    pool_id, existing_pool = _load_existing_pool(conn, data)
+    selection, proxy_row, proxy_err = _resolve_pool_proxy(conn, data)
+    if proxy_err:
+        return _pool_test_respond(data, proxy_err, False, pool_id)
 
-    is_ajax = (data.get("test_ajax") or "").strip() == "1"
-    back_url = f"/config/pools/{pool_id}/edit" if pool_id else "/config/pools/add"
-
-    def _respond(flash_msg: str, ok: bool) -> tuple[int, str, dict]:
-        if is_ajax:
-            import json
-            return (200, json.dumps({"ok": ok, "flash": flash_msg}, ensure_ascii=False),
-                    {"Content-Type": "application/json; charset=utf-8"})
-        return 302, f"{back_url}?flash={urllib.parse.quote(flash_msg)}", {}
-
-    # 编辑态留空密码 → 取库中旧值补齐（与保存语义一致）
-    if not password and pool_id:
-        stored = db.get_pool(conn, pool_id)
-        if stored:
-            password = stored["password"]
-
+    if not password and existing_pool:
+        password = existing_pool.get("password") or ""
     if not host or not user:
-        return _respond("错误: 主机地址和用户名不能为空", False)
+        return _pool_test_respond(data, "错误: 主机地址和用户名不能为空", False, pool_id)
     try:
         port = int(port_raw)
     except (TypeError, ValueError):
-        return _respond("错误: 端口必须是数字", False)
+        return _pool_test_respond(data, "错误: 端口必须是数字", False, pool_id)
+    if port < 1 or port > 65535:
+        return _pool_test_respond(data, "错误: 端口必须是 1-65535 的整数", False, pool_id)
 
     try:
         import mysql.connector
     except ImportError:
-        return _respond("错误: 未安装 MySQL 驱动（mysql-connector-python），无法测试连接", False)
+        return _pool_test_respond(
+            data, "错误: 未安装 MySQL 驱动（mysql-connector-python），无法测试连接", False, pool_id)
 
+    mysql_cfg = {
+        "host": host, "port": port, "user": user, "password": password,
+        "database": database, "connection_timeout": 3,
+    }
     try:
-        test_conn = mysql.connector.connect(
-            host=host, port=port, user=user, password=password,
-            database=database, connection_timeout=3)
+        if selection["proxy_enabled"]:
+            proxy_cfg = mysql_proxy.proxy_config_from_row(proxy_row)
+            test_conn = mysql_proxy.connect_with_proxy(mysql_cfg, proxy_cfg)
+        else:
+            test_conn = mysql.connector.connect(
+                host=host, port=port, user=user, password=password,
+                database=database, connection_timeout=3)
         try:
             test_conn.close()
         except Exception:
             pass
-        return _respond("连接成功：数据库可达，账号密码正确", True)
+        if selection["proxy_enabled"]:
+            label = mysql_proxy.PROXY_TYPE_LABELS.get(
+                proxy_row.get("proxy_type") or "", "HTTP")
+            msg = (f"连接成功：已通过 {label} 代理「{proxy_row.get('name') or ''}」"
+                   f"（{proxy_row.get('proxy_host')}:{proxy_row.get('proxy_port')}）"
+                   f"连接数据库，账号密码正确")
+        else:
+            msg = "连接成功：数据库可达，账号密码正确"
+        return _pool_test_respond(data, msg, True, pool_id)
     except Exception as e:
-        logging.warning("测试连接失败 (%s:%s/%s): %s", host, port, database, e)
+        logging.warning("测试连接失败 (%s:%s/%s, proxy=%s): %s",
+                        host, port, database, selection["proxy_enabled"], e)
         friendly, _ = _pool_test_error_hint(e)
-        msg = f"错误: 连接失败——{friendly}"
-        return _respond(msg, False)
+        return _pool_test_respond(data, f"错误: 连接失败——{friendly}", False, pool_id)
+
+
+def handle_pool_test_proxy(conn, form_body: str, session_user=None) -> tuple[int, str]:
+    """用所选集中代理检测到当前表单 MySQL 主机的隧道（不落库）。"""
+    data = config._parse_form_data(form_body)
+    pool_id, _existing = _load_existing_pool(conn, data)
+    selection, proxy_row, proxy_err = _resolve_pool_proxy(conn, data)
+    if proxy_err:
+        return _pool_test_respond(data, proxy_err, False, pool_id)
+    if not proxy_row:
+        return _pool_test_respond(
+            data, "错误: 请先选择一个可用代理", False, pool_id)
+
+    host = (data.get("host") or "").strip()
+    port_raw = (data.get("port") or "").strip()
+    if not host:
+        return _pool_test_respond(
+            data, "错误: 需要填写 MySQL 主机地址才能检测代理到目标主机的连通性", False, pool_id)
+    try:
+        port = int(port_raw)
+    except (TypeError, ValueError):
+        return _pool_test_respond(data, "错误: MySQL 端口必须是数字", False, pool_id)
+    if port < 1 or port > 65535:
+        return _pool_test_respond(data, "错误: MySQL 端口必须是 1-65535 的整数", False, pool_id)
+
+    proxy_cfg = mysql_proxy.proxy_config_from_row(proxy_row)
+    ok, msg = mysql_proxy.test_proxy(proxy_cfg, host, port, timeout=3)
+    if not ok:
+        logging.warning("代理检测失败 (%s #%s -> %s:%s): %s",
+                        proxy_row.get("name"), proxy_row.get("id"),
+                        host, port, msg)
+    return _pool_test_respond(data, msg, ok, pool_id)
 
 
 def handle_pool_add(conn, form_body: str, session_user=None) -> tuple[int, str]:
-    """处理新增连接池表单提交
-
-    遵循「保存」/「保存返回上级」双按钮业务逻辑。
-    """
     data = config._parse_form_data(form_body)
+    selection, _proxy, proxy_err = _resolve_pool_proxy(conn, data)
+    if proxy_err:
+        return 200, render_pool_form_page(conn, flash=proxy_err,
+                                          pool=_pool_from_form(data))
     try:
         pid = db.add_pool(conn, data["name"], data["host"], int(data["port"]),
                           data["user"], data["password"], data["database"],
-                          session_user=session_user)
+                          session_user=session_user, **selection)
         return config._save_or_render(
             data, render_pool_form_page, (conn, pid), {},
             success_flash=f"连接池 {data['name']} 已创建 (id={pid})",
@@ -182,19 +256,19 @@ def handle_pool_add(conn, form_body: str, session_user=None) -> tuple[int, str]:
 
 
 def handle_pool_edit(conn, pool_id: int, form_body: str, session_user=None) -> tuple[int, str]:
-    """处理编辑连接池表单提交
-
-    遵循「保存」/「保存返回上级」双按钮业务逻辑。
-    """
     data = config._parse_form_data(form_body)
     pool = db.get_pool(conn, pool_id)
     if not pool:
         return 302, "/config?flash=错误: 连接池不存在"
     password = data.get("password") or pool["password"]
+    selection, _proxy, proxy_err = _resolve_pool_proxy(conn, data)
+    if proxy_err:
+        return 200, render_pool_form_page(conn, pool_id, flash=proxy_err,
+                                          pool=_pool_from_form(data, pool_id))
     try:
         ok = db.update_pool(conn, pool_id, data["name"], data["host"],
                             int(data["port"]), data["user"], password, data["database"],
-                            session_user=session_user)
+                            session_user=session_user, **selection)
         if ok:
             return config._save_or_render(
                 data, render_pool_form_page, (conn, pool_id), {},
@@ -207,17 +281,21 @@ def handle_pool_edit(conn, pool_id: int, form_body: str, session_user=None) -> t
 
 
 def handle_pool_copy(conn, pool_id: int, form_body: str, session_user=None) -> tuple[int, str]:
-    """处理复制连接池（新增一个同名+副本的连接池）"""
     data = config._parse_form_data(form_body)
     src = db.get_pool(conn, pool_id)
     if not src:
         return 200, render_pool_form_page(conn, pool_id, flash="错误: 连接池不存在",
                                           copy_mode=True,
                                           pool=_pool_from_form(data, pool_id))
+    selection, _proxy, proxy_err = _resolve_pool_proxy(conn, data)
+    if proxy_err:
+        return 200, render_pool_form_page(conn, pool_id, flash=proxy_err,
+                                          copy_mode=True,
+                                          pool=_pool_from_form(data, pool_id))
     try:
         pid = db.add_pool(conn, data["name"], data["host"], int(data["port"]),
                           data["user"], data["password"], data["database"],
-                          session_user=session_user)
+                          session_user=session_user, **selection)
         return 302, f"/config/pools?flash=连接池 {data['name']} 已创建（复制自 id={pool_id}）"
     except Exception as e:
         return 200, render_pool_form_page(conn, pool_id, flash=f"错误: {e}", copy_mode=True,
@@ -225,11 +303,6 @@ def handle_pool_copy(conn, pool_id: int, form_body: str, session_user=None) -> t
 
 
 def handle_pool_delete(conn, pool_id: int, session_user=None) -> tuple[int, str]:
-    """处理删除连接池。
-
-    批次2#6（spec ux-optimization）：flash 披露断连破坏半径——
-    其下 N 个关联报表将失去数据库连接（报表保留但无法执行）。
-    """
     pool = db.get_pool(conn, pool_id)
     if not pool:
         return 302, "/config?flash=错误: 连接池不存在"

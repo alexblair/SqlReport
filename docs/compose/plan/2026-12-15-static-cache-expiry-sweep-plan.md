@@ -20,5 +20,5 @@
 ## 执行记录
 - L0：`run-logs/l0-static-cache-sweep-*.log`，`Ran 11 tests ... OK`
 - L1：`run-logs/l1-static-sweep-*.log`，`Ran 256 tests ... OK`
-- L2：`run-logs/l2-full-20261215-182941.log`，`Ran 3344 tests in 49.036s ... OK (skipped=4)`
+- L2：`run-logs/l2-full-<时间戳>.log`，`Ran 3344 tests in 49.036s ... OK (skipped=4)`
 - 偏差：测试辅助函数曾把 `.json` 后缀补两次（`demo.json.json`）导致 3 条 RED，根因确认为测试代码；改为按 URL key 写入后 L0 全绿。实现代码未因此修改。

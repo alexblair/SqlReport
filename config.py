@@ -73,7 +73,7 @@ import markdown_render
 # /config/reports/{id}/move-category
 # API 端点子动作含 api_keys（API Key 管理 POST 端点）
 _PATH_PATTERN = re.compile(
-    r"^/config/(pools|users|reports|categories)"
+    r"^/config/(pools|users|reports|categories|proxies)"
     r"(?:/(add|batch-pool|batch-set-category|batch-cache|batch-delete|memo-preview|test)"
     r"|/(\d+)/(edit|delete|copy|move-category|move-up|move-down)"
     r"|/(\d+)/api_endpoints/(new|(\d+)/(edit|delete|preview|api_keys)))?$"
@@ -124,6 +124,10 @@ def parse_config_path(path: str) -> dict:
         # 连接池「测试连接」（批次3#12）：POST 表单试连，不落库
         if path == "/config/pools/test":
             return {"section": "pools", "action": "test", "id": None,
+                    "report_id": None, "endpoint_id": None}
+        # 连接池「测试代理」：POST 表单检测代理可用性（不落库）
+        if path == "/config/pools/test-proxy":
+            return {"section": "pools", "action": "test-proxy", "id": None,
                     "report_id": None, "endpoint_id": None}
         # 站点标识保存（spec site-branding）
         if path == "/config/site-branding":
@@ -257,6 +261,7 @@ def _nav_badges(conn) -> dict:
     for key, fn in (
         ("config-reports", lambda: len(db.get_all_reports(conn))),
         ("config-pools", lambda: len(db.get_all_pools(conn))),
+        ("config-proxies", lambda: len(db.get_all_proxies(conn))),
         ("config-users", lambda: len(db.get_all_users(conn))),
         ("api", lambda: len(db.get_all_api_endpoints(conn))),
         ("scheduler", lambda: config_db.count_schedules(conn)),
@@ -284,8 +289,9 @@ def render_overview(conn, flash: str = None,
         n_cats = len(db.get_all_categories(conn))
         n_api = badges.get("api", 0)
         n_sched = badges.get("scheduler", 0)
+        n_proxies = badges.get("config-proxies", 0)
     except Exception:
-        n_pools = n_users = n_reports = n_cats = n_api = n_sched = 0
+        n_pools = n_users = n_reports = n_cats = n_api = n_sched = n_proxies = 0
 
     # 系统状态
     try:
@@ -347,6 +353,8 @@ def render_overview(conn, flash: str = None,
         '<a href="/config/pools">管理连接池 →</a></div>'
         f'<div class="stat-tile"><div class="num">{n_users}</div><div class="lbl">个用户</div>'
         '<a href="/config/users">管理用户 →</a></div>'
+        f'<div class="stat-tile"><div class="num">{n_proxies}</div><div class="lbl">个代理</div>'
+        '<a href="/config/proxies">管理代理 →</a></div>'
         '</div>')
     body += (
         '<div class="card"><div class="card-head"><h2>快捷入口</h2></div>'
@@ -660,6 +668,8 @@ def handle_request(conn, method: str, path: str, query: str,
         if route["action"] == "list":
             if route["section"] == "pools":
                 return 200, render_pools_page(conn, flash), {}
+            if route["section"] == "proxies":
+                return 200, render_proxies_page(conn, flash), {}
             if route["section"] == "users":
                 return 200, render_users_page(conn, flash), {}
             if route["section"] == "reports":
@@ -669,6 +679,8 @@ def handle_request(conn, method: str, path: str, query: str,
         if route["action"] == "add":
             if route["section"] == "pools":
                 return 200, render_pool_form_page(conn), {}
+            elif route["section"] == "proxies":
+                return 200, render_proxy_form_page(conn), {}
             elif route["section"] == "users":
                 return 200, render_user_form_page(conn), {}
             elif route["section"] == "reports":
@@ -686,6 +698,8 @@ def handle_request(conn, method: str, path: str, query: str,
         elif route["action"] == "edit" and route["id"]:
             if route["section"] == "pools":
                 return 200, render_pool_form_page(conn, route["id"]), {}
+            elif route["section"] == "proxies":
+                return 200, render_proxy_form_page(conn, route["id"]), {}
             elif route["section"] == "users":
                 return 200, render_user_form_page(conn, route["id"]), {}
             elif route["section"] == "reports":
@@ -695,6 +709,8 @@ def handle_request(conn, method: str, path: str, query: str,
         elif route["action"] == "copy" and route["id"]:
             if route["section"] == "pools":
                 return 200, render_pool_form_page(conn, route["id"], copy_mode=True), {}
+            elif route["section"] == "proxies":
+                return 200, render_proxy_form_page(conn, route["id"], copy_mode=True), {}
             elif route["section"] == "reports":
                 return 200, render_report_form_page(conn, route["id"], copy_mode=True), {}
         # API 端点表单
@@ -770,6 +786,11 @@ def handle_request(conn, method: str, path: str, query: str,
                 code, body, headers = handle_pool_test(conn, form_body or "",
                                                         session_user=session_user)
                 return code, body, headers
+            if route["action"] == "test-proxy":
+                # 检测代理可用性（不保存配置；同样支持 AJAX JSON）
+                code, body, headers = handle_pool_test_proxy(
+                    conn, form_body or "", session_user=session_user)
+                return code, body, headers
             if route["action"] == "add":
                 code, result = handle_pool_add(conn, form_body or "", session_user=session_user)
             elif route["action"] == "edit" and route["id"]:
@@ -794,6 +815,33 @@ def handle_request(conn, method: str, path: str, query: str,
                              f" 已在边界或不存在）#sec-pools"), {}
             else:
                 return 302, "/config", {}
+            return _redirect_or_render(code, result)
+
+        elif route["section"] == "proxies":
+            if route["action"] == "test":
+                code, body, headers = handle_proxy_test(
+                    conn, form_body or "", session_user=session_user)
+                return code, body, headers
+            if route["action"] == "add":
+                code, result = handle_proxy_add(conn, form_body or "", session_user=session_user)
+            elif route["action"] == "edit" and route["id"]:
+                code, result = handle_proxy_edit(conn, route["id"], form_body or "", session_user=session_user)
+            elif route["action"] == "copy" and route["id"]:
+                code, result = handle_proxy_copy(conn, route["id"], form_body or "", session_user=session_user)
+            elif route["action"] == "delete" and route["id"]:
+                code, result = handle_proxy_delete(conn, route["id"], session_user=session_user)
+            elif route["action"] in ("move-up", "move-down") and route["id"]:
+                direction = "up" if route["action"] == "move-up" else "down"
+                px = db.get_proxy(conn, route["id"])
+                obj_name = urllib.parse.quote(
+                    px["name"] if px else str(route["id"]), safe="")
+                verb = "已上移" if direction == "up" else "已下移"
+                if db.move_proxy(conn, route["id"], direction, session_user=session_user):
+                    return 302, f"/config/proxies?flash={verb} {obj_name}#proxy-{route['id']}", {}
+                return 302, (f"/config/proxies?flash=错误: 移动失败（{obj_name}"
+                             f" 已在边界或不存在）#sec-proxies"), {}
+            else:
+                return 302, "/config/proxies", {}
             return _redirect_or_render(code, result)
 
         elif route["section"] == "users":
@@ -918,17 +966,35 @@ from config_pages.users import (
     render_users_page,
 )
 from config_pages.pools import (
+    _load_existing_pool,
     _pool_from_form,
     _pool_test_error_hint,
+    _pool_test_respond,
     _render_pool_form,
     _render_pool_section,
+    _resolve_pool_proxy,
     handle_pool_add,
     handle_pool_copy,
     handle_pool_delete,
     handle_pool_edit,
     handle_pool_test,
+    handle_pool_test_proxy,
     render_pool_form_page,
     render_pools_page,
+)
+from config_pages.proxies import (
+    _parse_proxy_form,
+    _proxy_from_form,
+    _proxy_test_respond,
+    _render_proxy_form,
+    _render_proxy_section,
+    handle_proxy_add,
+    handle_proxy_copy,
+    handle_proxy_delete,
+    handle_proxy_edit,
+    handle_proxy_test,
+    render_proxies_page,
+    render_proxy_form_page,
 )
 from config_pages.categories import (
     _category_from_form,

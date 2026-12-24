@@ -1233,9 +1233,11 @@ class TestMySQLPoolCRUD(_MySQLCRUDTestBase):
             "SELECT COALESCE(MAX(sort_order), 0) FROM connection_pools", ()
         )
         self.mock_cursor.execute.assert_any_call(
-            "INSERT INTO connection_pools (name,host,port,user,password,`database`,sort_order) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s)",
-            ("mypool", "host1", 3306, "user1", "pass1", "db1", 1),
+            "INSERT INTO connection_pools "
+            "(name,host,port,user,password,`database`,proxy_enabled,proxy_id,sort_order) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            ("mypool", "host1", 3306, "user1", "pass1", "db1",
+             0, None, 1),
         )
         self.mock_raw.commit.assert_called_once_with()
 
@@ -1250,8 +1252,9 @@ class TestMySQLPoolCRUD(_MySQLCRUDTestBase):
 
         self.assertIsNotNone(pool)
         self.assertEqual(pool["name"], "mypool")
+        from config_db import _POOL_SELECT
         self.mock_cursor.execute.assert_called_once_with(
-            "SELECT * FROM connection_pools WHERE id=%s", (1,)
+            _POOL_SELECT + " WHERE p.id=%s", (1,)
         )
 
     def test_get_pool_not_found(self):
@@ -1273,8 +1276,9 @@ class TestMySQLPoolCRUD(_MySQLCRUDTestBase):
         self.assertEqual(len(pools), 2)
         self.assertEqual(pools[0]["name"], "pool_a")
         self.assertEqual(pools[1]["name"], "pool_b")
+        from config_db import _POOL_SELECT
         self.mock_cursor.execute.assert_called_once_with(
-            "SELECT * FROM connection_pools ORDER BY sort_order, id", ()
+            _POOL_SELECT + " ORDER BY p.sort_order, p.id", ()
         )
 
     def test_update_pool_success(self):
@@ -1286,8 +1290,9 @@ class TestMySQLPoolCRUD(_MySQLCRUDTestBase):
         self.assertTrue(ok)
         self.mock_cursor.execute.assert_called_once_with(
             "UPDATE connection_pools SET name=%s,host=%s,port=%s,user=%s,password=%s,"
-            "`database`=%s WHERE id=%s",
-            ("newname", "h2", 3307, "u2", "p2", "d2", 1),
+            "`database`=%s,proxy_enabled=%s,proxy_id=%s WHERE id=%s",
+            ("newname", "h2", 3307, "u2", "p2", "d2",
+             0, None, 1),
         )
         self.mock_raw.commit.assert_called_once_with()
 

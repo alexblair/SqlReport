@@ -21,7 +21,9 @@ class TestAssetsByteIdentical(unittest.TestCase):
         # 同时纳入 2026-10/11 UI v2 的历史变更（上次基线 2026-10-20 未再同步）。
         # 2026-12-04 嵌套筛选「值怎么写」三层帮助：新增 .nf-valwrap/.nf-help-*
         # 组件样式（+6120B），入口 ƒx / 浮层 / 抽屉 / 侧栏。
-        "_COMMON_CSS": ("2c7f78f9df80f315", 93207),
+        # 2026-12-24 连接池可选代理表单（.proxy-box/.proxy-grid/.proxy-test-row/
+        # .pool-proxy-note）新增样式，按现行资产重算。
+        "_COMMON_CSS": ("a95b569773258d68", 93961),
         "_COMMON_JS": ("037672269432b13a", 37365),
         "_MD_CSS": ("c352588586b20dc3", 2492),
         "_SQL_HIGHLIGHT_JS": ("b747870a03686a41", 1343),
@@ -54,7 +56,7 @@ class TestAssetsByteIdentical(unittest.TestCase):
         import render
         self.assertEqual(
             render.content_hash8(render._COMMON_CSS + "\n;;;\n" + render._COMMON_JS),
-            "5358d3ed")
+            "7f5af05a")
 
     def test_ui_assets_exists_and_render_reexports(self):
         """外移后 render 必须继续导出这些名字（config/report 从 render 导入）。"""
@@ -125,7 +127,7 @@ class TestConfigNamespacePreserved(unittest.TestCase):
 
     # 已搬出的实体簇（config_pages.<name>）
     EXPECTED_CLUSTERS = {
-        "branding": 3, "users": 8, "pools": 11, "categories": 9,
+        "branding": 3, "users": 8, "pools": 15, "proxies": 12, "categories": 9,
         "scheduler": 9, "api_endpoints": 16, "reports": 16,
     }
 
@@ -166,7 +168,7 @@ class TestConfigNamespacePreserved(unittest.TestCase):
             self.assertEqual(len(defined), expected,
                              f"config_pages.{cluster} 函数数应为 {expected}，实际 {len(defined)}")
             total += len(defined)
-        self.assertEqual(total, 72, "搬迁函数总数应为 72（89 - 19 留在 config.py + 新增 2 个关联报表切换助手）")
+        self.assertEqual(total, 88, "搬迁函数总数应为 88（76 + 集中代理配置新增 12 个函数）")
 
     def test_moved_symbols_reexported_same_object(self):
         """搬出的函数必须仍以同名从 config 再导出，且是同一对象。"""

@@ -11,7 +11,7 @@
 |------|------|
 | `server.py` | HTTP 入口、`ROUTES`、鉴权中间件、vendor 静态 |
 | `config.py` | `/config*` 路由解析、跨实体共享助手、表单入口分发；**页面与 CRUD 实现已拆到 `config_pages/`**（branding/users/pools/categories/scheduler/api_endpoints/reports），`config.py` 末尾再导出以保持 139 个符号名兼容 |
-| `config_pages/` | 按实体的配置页实现（B9-2 拆分）；通过 `import config` 在**调用期**取共享助手与常量 |
+| `config_pages/` | 按实体的配置页实现（B9-2 拆分，含 pools/proxies/users/reports/categories/scheduler/api_endpoints/branding）；调用期取共享助手 |
 | `config_db.py` | 配置库 DAL、双引擎 schema/迁移 |
 | `db.py` | 兼容转发层（仅 re-export；新代码直连 `config_db`/`query_executor`） |
 | `report.py` | 报表页、分页排序筛选 URL 解析、`execute_report` |
@@ -21,6 +21,7 @@
 | `api_handler.py` | `/api/*`、Key、CORS、静态 `.json`、预设/模板 |
 | `api_probe.py` | `/api/checkall` 免登录独立探针页：注入启用接口清单 + 浏览器端串行探测/数据展开 |
 | `query_executor.py` | MySQL 事务多语句、有界连接池、`sql_contains_write` / `sql_has_persistent_write` |
+| `mysql_proxy.py` | HTTP CONNECT / SOCKS5 代理隧道、集中代理配置校验/签名、代理路径纯 Python MySQL 连接、`test_proxy` / `probe_proxy_service` 可用性检测 |
 | `render.py` | **全站 UI 单一来源**（`build_*`/图标辅助/页壳）；CSS/JS 大常量已外移到 `ui_assets.py`（B9-1），`render._X` 名字仍可用 |
 | `ui_assets.py` | 七个 UI 静态字串常量（BASE_CSS/COMMON_CSS/MD_CSS/3 个 JS/EXCL_EDITOR_JS）；纯字面量容器，**不得加逻辑** |
 | `redis_cache.py` | L2 Redis 快照、分布式锁 |
@@ -70,7 +71,8 @@
 | `/report/preview` | POST 预览未保存 SQL |
 | `/export?id=N` | CSV/JSON/ZIP 导出 + 剪贴板 `target=table` / `target=text`（详情页导出对话框发起） |
 | `/config` | 概览仪表盘：统计磁贴、快捷入口、系统状态/导入演示数据（DEBUG）、站点标识独立行、首部署引导 |
-| `/config/pools*` | 连接池**独立列表页** + 表单（含「关联报表」＝渲染层按 pool_id 分组，不改 DB；测试连接/复制/移动/破坏半径披露） |
+| `/config/proxies*` | **集中代理配置**列表/表单：名称、HTTP/SOCKS5、主机/端口/账号/密码；复制/移动/删除（删除自动解绑连接池并披露数量）、测试代理（可选目标；支持 `/config/proxies/test`） |
+| `/config/pools*` | 连接池**独立列表页** + 表单（含「关联报表」＝渲染层按 pool_id 分组，不改 DB；只选择是否启用代理 + 下拉绑定集中代理、测试连接/测试代理/复制/移动/破坏半径披露；列表代理徽标） |
 | `/config/users*` | 用户**独立列表页** + 表单（users 表无 role 字段，按平权管理员实义渲染；会话清理/禁删自身） |
 | `/config/reports*` | 报表配置：搜索 + 左分类树右报表表 + 批量条 + 列表/卡片双视图开关（localStorage 记忆，两视图共享勾选） |
 | `/config/reports/add\|{id}/edit\|copy` | 分区表单（基础/SQL/缓存与护栏/调度与保活）+ sticky 保存底栏；表单下接口列表联动 |
@@ -94,6 +96,7 @@
 | 排序/列选择 | `sort_rows` / `select_columns` | report / export / api |
 | 筛选帮助文案 | `filter_help.py`（普通筛选 + 嵌套「值怎么写」三层；日期解析 JS `nfHelpResolve` 与 `result_transform.resolve_expression` 同语义） | report / audit |
 | 写护栏文案 | `report.WRITE_DENIED_MESSAGE` 等 | report / export / api / config 编辑 |
+| MySQL 集中代理与隧道 | `mysql_proxy.py`（`proxy_config_from_row` / `proxy_config_error` / `proxy_signature` / `open_proxy_tunnel` / `test_proxy` / `probe_proxy_service` / `connect_with_proxy`） | `config_pages/proxies`、`config_pages/pools`、`query_executor`、`config_db` 条目 |
 | 执行失败错误引导 | `report._ERROR_GUIDES` → `error_guide` → `render_sql_error_section`（三段式 + 【编辑】入口） | report 页面所有失败出口；新增错误类型时补词条 |
 | allow_write 保存归一 | `config_pages.reports._parse_report_form`（纯读强制 0，含写以勾选为准） | config add/edit/copy 三链路 |
 | 报表卡片写状态 | `report.render_report_selector`：纯读无标 / 含写拒绝=禁止写黄 / 含写放行=写操作红 | `/report` 报表中心卡片 |

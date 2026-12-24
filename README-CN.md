@@ -64,7 +64,7 @@ python server.py
 
 | 特性 | 说明 |
 |------|------|
-| **连接池管理** | 可视化 CRUD 管理 MySQL 连接池，支持调序、复制 |
+| **连接池管理** | 可视化 CRUD 管理 MySQL 连接池，支持调序、复制；可选 HTTP / SOCKS5 代理（集中配置代理，池只选择启用与绑定的代理），支持测试连接与代理可用性检测，删除代理自动解除绑定 |
 | **用户管理** | 多用户支持，密码哈希存储（PBKDF2-SHA-256 + salt） |
 | **报表配置** | 自定义 SQL 查询、绑定连接池、默认每页行数、备注、所属分类；支持复制 |
 | **分类树管理** | 无限层级分类，树形缩进展示，支持调序、新增、删除、重命名 |
@@ -568,7 +568,8 @@ curl -i -H "Authorization: Bearer sk-XXXX" "https://a.com/fishapi/customers.json
 
 配置总览仪表盘：统计磁贴 + 快捷入口 + `grid-2`（左：系统状态｜右：「导入演示数据（DEBUG）」）+ 站点标识独立成行。各管理区均为独立页面：
 
-- **连接池** — 独立管理页 `/config/pools`：添加/编辑/删除/复制 MySQL 连接配置，支持上下调序、测试连接
+- **连接池** — 独立管理页 `/config/pools`：添加/编辑/删除/复制 MySQL 连接配置，支持上下调序、测试连接；可勾选代理并下拉选择集中代理
+- **代理配置** — 集中管理页 `/config/proxies`：维护 HTTP / SOCKS5 代理参数、测试代理可用性、复制/调序/删除（删除时自动解除连接池代理绑定）
 - **用户** — 独立管理页 `/config/users`：添加/编辑/删除系统用户、清理会话（不能删除当前登录账号）
 - **报表** — 独立管理页 `/config/reports`：配置 SQL 查询、绑定的连接池、默认每页行数、所属分类、备注
 - **分类** — 已并入报表管理页 `/config/reports`（左栏可折叠分类树）：无限层级树形管理，支持调序、新增、删除、重命名；旧地址 `/config/categories` 自动重定向到 `/config/reports`
@@ -647,6 +648,7 @@ SqlReport/
 ├── app_config.example.json# 配置文件模板
 ├── config_db.py           # 配置库 DAL、双引擎 schema 与迁移
 ├── query_executor.py      # MySQL 执行 + 有界连接池（?→%s 占位符转换）
+├── mysql_proxy.py         # MySQL 可选 HTTP CONNECT / SOCKS5 代理隧道与代理检测
 ├── render.py              # 全站 UI 单一来源（CSS / JS / HTML 构建函数）
 ├── filter_help.py         # 筛选语法帮助文案（单一来源）
 ├── scheduler.py           # 进程内定时任务线程

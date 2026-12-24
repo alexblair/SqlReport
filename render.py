@@ -1203,6 +1203,8 @@ _NAV_GROUPS = [
          '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>'),
         ("config-pools", "/config/pools", "连接池",
          '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>'),
+        ("config-proxies", "/config/proxies", "代理配置",
+         '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.5 3.5 5.2 3.5 8s-1 5.5-3.5 8c-2.5-2.5-3.5-5.2-3.5-8s1-5.5 3.5-8z"/>'),
         ("config-users", "/config/users", "用户",
          '<circle cx="9" cy="8" r="3.5"/><path d="M3 19c.5-3 2.8-4.5 6-4.5S14.5 16 15 19"/>'),
     ]),
@@ -3030,11 +3032,15 @@ def build_move_buttons_html(item_id: int, section: str, index: int, total: int) 
 
 
 def build_pool_form_html(pool: dict = None, copy_mode: bool = False, is_edit: bool = None,
-                         prefill_copy_suffix: bool = True) -> str:
+                         prefill_copy_suffix: bool = True,
+                         proxies: list[dict] = None) -> str:
     """渲染连接池编辑/新增/复制表单（纯数据 → HTML，无 DB 调用）
 
     is_edit: 显式指定编辑模式（None 时按 pool 是否非空 + copy_mode 判定）
     prefill_copy_suffix: 复制模式是否自动追加「 (副本)」后缀（保存失败回显时关闭）
+    proxies: 集中代理配置列表（db.get_all_proxies），下拉选择要绑定的可用代理。
+
+    连接池只管理「是否启用代理」+「选择哪个代理」；代理参数在 /config/proxies 集中维护。
     """
     if is_edit is None:
         is_edit = pool is not None and not copy_mode
@@ -3067,6 +3073,44 @@ def build_pool_form_html(pool: dict = None, copy_mode: bool = False, is_edit: bo
             name = _escape(pool["name"] + " (副本)")
         # 复制模式同样不回显密码：留空则需重新输入
 
+    proxy_enabled = bool(int(pool.get("proxy_enabled") or 0)) if pool else False
+    try:
+        selected_proxy_id = int(pool.get("proxy_id") or 0) if pool else 0
+    except (TypeError, ValueError):
+        selected_proxy_id = 0
+    proxy_rows = list(proxies or [])
+    proxy_options = ['<option value="0">-- 请选择可用代理 --</option>']
+    found_selected = selected_proxy_id == 0
+    for px in proxy_rows:
+        try:
+            px_id = int(px.get("id") or 0)
+        except (TypeError, ValueError):
+            continue
+        if not px_id:
+            continue
+        ptype = "SOCKS5" if str(px.get("proxy_type") or "http").lower() in (
+            "socks", "socks5", "socks5h") else "HTTP"
+        label = (f"{px.get('name') or ('代理#' + str(px_id))}"
+                 f"（{ptype} {px.get('proxy_host') or ''}:{px.get('proxy_port') or 0}）")
+        sel = " selected" if px_id == selected_proxy_id else ""
+        if px_id == selected_proxy_id:
+            found_selected = True
+        proxy_options.append(
+            f'<option value="{px_id}"{sel}>{_escape(label)}</option>')
+    if not found_selected:
+        proxy_options.insert(
+            1, f'<option value="{selected_proxy_id}" selected>'
+               f'（原代理 #{selected_proxy_id} 不存在，请重新选择）</option>')
+    proxy_select_html = "".join(proxy_options)
+    if proxy_rows:
+        proxy_hint = ('代理在 <a href="/config/proxies">代理配置</a> 集中管理；'
+                      '这里只选择本次使用的可用代理。')
+    else:
+        proxy_hint = ('还没有代理配置，请先到 '
+                      '<a href="/config/proxies/add">新增代理</a>。')
+    proxy_checked = " checked" if proxy_enabled else ""
+    proxy_hidden_cls = "" if proxy_enabled else " hidden"
+
     form_html = f"""<div class="card">
 <h2>{title}</h2>
 <form method="post" action="{action_url}" class="config-form">
@@ -3077,6 +3121,26 @@ def build_pool_form_html(pool: dict = None, copy_mode: bool = False, is_edit: bo
   <label>用户名: <input type="text" name="user" value="{user}" required></label>
   <label>密码: <input type="password" name="password" value="" {pw_required}>{pw_hint}</label>
   <label>数据库: <input type="text" name="database" value="{database}" required></label>
+  <label class="check-inline span-full">
+    <input type="hidden" name="proxy_enabled" value="0">
+    <input type="checkbox" name="proxy_enabled" value="1" id="pool-proxy-enabled" onchange="togglePoolProxyFields(this)"{proxy_checked}>
+    使用代理访问 MySQL
+  </label>
+  <div class="proxy-box span-full{proxy_hidden_cls}" id="pool-proxy-fields">
+    <div class="proxy-head">选择代理</div>
+    <div class="proxy-grid">
+      <label>可用代理:
+        <select name="proxy_id" id="pool-proxy-id">{proxy_select_html}</select>
+        <span class="field-hint">{proxy_hint}</span>
+      </label>
+    </div>
+    <div class="proxy-test-row">
+      <button type="button" class="btn btn-outline btn-sm" data-test-proxy
+              formnovalidate title="用当前选择的代理检测到 MySQL 主机的隧道（不保存配置）"
+              onclick="testPoolProxy(this.form)">测试代理</button>
+      <span id="pool-proxy-test-result" class="test-result"></span>
+    </div>
+  </div>
   <div class="form-actions span-full">
     <button type="submit" class="btn btn-primary">保存</button>
     <button type="button" class="btn btn-outline" data-test-conn
@@ -3087,9 +3151,7 @@ def build_pool_form_html(pool: dict = None, copy_mode: bool = False, is_edit: bo
   </div>
 </form>
 </div>"""
-    # 「测试连接」脚本独立于 f-string：内含 JS 大括号，不能进入 f-string 字面量，
-    # 否则会被当作格式占位符解析而语法报错。脚本仅绑定 data-test-conn 按钮，
-    # 经 fetch 提交且返回 JSON，不刷新页面、保留表单已填内容。
+    # 「测试连接 / 测试代理」脚本独立于 f-string：内含 JS 大括号，不能进入 f-string 字面量。
     test_script = """
 <script>
 function testPoolConnection(form) {
@@ -3123,8 +3185,229 @@ function testPoolConnection(form) {
       btn.textContent = old;
     });
 }
+function togglePoolProxyFields(el) {
+  var form = (el && el.form) || document;
+  var box = form.querySelector('#pool-proxy-fields');
+  if (box) box.classList.toggle('hidden', !(el && el.checked));
+}
+function testPoolProxy(form) {
+  var btn = form.querySelector('button[data-test-proxy]');
+  var result = document.getElementById('pool-proxy-test-result');
+  if (!form || !btn) return;
+  if (!form.querySelector('select[name="proxy_id"]') || !parseInt(form.querySelector('select[name="proxy_id"]').value || '0', 10)) {
+    if (result) { result.textContent = '错误: 请先选择一个可用代理'; result.className = 'test-result err'; }
+    return;
+  }
+  btn.disabled = true;
+  var old = btn.textContent;
+  btn.textContent = '检测中...';
+  if (result) { result.textContent = ''; result.className = 'test-result'; }
+  var fd = new URLSearchParams(new FormData(form));
+  fd.set('test_ajax', '1');
+  fetch('/config/pools/test-proxy', { method: 'POST', body: fd })
+    .then(function(r) {
+      return r.json().catch(function() {
+        return { ok: false, flash: '响应解析失败（HTTP ' + r.status + '）' };
+      });
+    })
+    .then(function(data) {
+      if (result) {
+        var msg = (data && data.flash) || '未知错误';
+        result.textContent = msg;
+        result.className = 'test-result ' + ((data && data.ok) ? 'ok' : 'err');
+      }
+    })
+    .catch(function(e) {
+      if (result) { result.textContent = '请求失败: ' + e; result.className = 'test-result err'; }
+    })
+    .finally(function() {
+      btn.disabled = false;
+      btn.textContent = old;
+    });
+}
+(function () {
+  var cb = document.getElementById('pool-proxy-enabled');
+  if (cb) togglePoolProxyFields(cb);
+})();
 </script>"""
     return form_html + test_script
+
+
+def build_proxy_form_html(proxy: dict = None, copy_mode: bool = False, is_edit: bool = None,
+                          prefill_copy_suffix: bool = True) -> str:
+    """渲染集中代理配置新增/编辑/复制表单（纯数据 → HTML，无 DB 调用）。"""
+    if is_edit is None:
+        is_edit = proxy is not None and not copy_mode
+    is_copy = proxy is not None and copy_mode
+    if is_edit:
+        action_url = f"/config/proxies/{proxy['id']}/edit"
+        title = "编辑代理"
+    elif is_copy:
+        action_url = f"/config/proxies/{proxy['id']}/copy"
+        title = "复制代理"
+    else:
+        action_url = "/config/proxies/add"
+        title = "新增代理"
+    name = _escape(proxy.get("name") or "") if proxy else ""
+    if is_copy and prefill_copy_suffix and proxy:
+        name = _escape((proxy.get("name") or "") + " (副本)")
+    proxy_type = str(proxy.get("proxy_type") or "http").strip().lower() if proxy else "http"
+    if proxy_type in ("socks", "socks5h"):
+        proxy_type = "socks5"
+    if proxy_type not in ("http", "socks5"):
+        proxy_type = "http"
+    host = _escape(proxy.get("proxy_host") or "") if proxy else ""
+    if proxy is not None:
+        raw_port = proxy.get("proxy_port")
+        port = _escape(str(raw_port)) if raw_port not in (None, "", 0) else ""
+    else:
+        port = "8080"
+    username = _escape(proxy.get("proxy_user") or "") if proxy else ""
+    has_pw = bool(str(proxy.get("proxy_password") or "")) if proxy else False
+    if is_copy and has_pw:
+        pw_hint = "留空则沿用源代理已存密码"
+    elif is_edit and has_pw:
+        pw_hint = "留空则沿用当前已存密码"
+    else:
+        pw_hint = "没有认证要求可留空"
+    http_sel = " selected" if proxy_type == "http" else ""
+    socks_sel = " selected" if proxy_type == "socks5" else ""
+    form_html = f"""<div class="card">
+<h2>{title}</h2>
+<form method="post" action="{action_url}" class="config-form">
+  <input type="hidden" name="proxy_id" value="{_escape(proxy['id']) if proxy and proxy.get('id') else ''}">
+  <label>名称: <input type="text" name="name" value="{name}" placeholder="例如 内网 HTTP 代理" required></label>
+  <label>代理类型:
+    <select name="proxy_type" id="proxy-config-type" onchange="syncProxyDefaultPort(this)">
+      <option value="http"{http_sel}>HTTP（CONNECT 隧道）</option>
+      <option value="socks5"{socks_sel}>SOCKS5</option>
+    </select>
+  </label>
+  <label>代理主机地址: <input type="text" name="proxy_host" value="{host}" placeholder="例如 127.0.0.1" required></label>
+  <label>代理端口: <input type="number" name="proxy_port" value="{port}" min="1" max="65535" placeholder="HTTP 常用 8080 / SOCKS5 常用 1080" required></label>
+  <label>代理用户名: <input type="text" name="proxy_user" value="{username}" placeholder="可选（代理无需认证则留空）"></label>
+  <label>代理密码: <input type="password" name="proxy_password" value="" autocomplete="new-password" placeholder="可选"><span class="field-hint">{pw_hint}</span></label>
+  <div class="proxy-box span-full">
+    <div class="proxy-head">检测代理可用性</div>
+    <div class="proxy-grid">
+      <label>测试目标主机（可选）: <input type="text" name="test_host" value="" placeholder="例如 10.0.0.5（不保存）"></label>
+      <label>测试目标端口（可选）: <input type="number" name="test_port" value="" min="1" max="65535" placeholder="例如 3306"><span class="field-hint">填写目标后验证完整隧道；留空只检测代理服务连通/认证。</span></label>
+    </div>
+    <div class="proxy-test-row">
+      <button type="button" class="btn btn-outline btn-sm" data-test-proxy
+              formnovalidate title="检测当前表单填写的代理是否可用（不保存配置）"
+              onclick="testProxyConfig(this.form)">测试代理</button>
+      <span id="proxy-config-test-result" class="test-result"></span>
+    </div>
+  </div>
+  <div class="form-actions span-full">
+    <button type="submit" class="btn btn-primary">保存</button>
+    <a href="/config/proxies" class="cancel">取消</a>
+  </div>
+</form>
+</div>"""
+    script = """
+<script>
+function syncProxyDefaultPort(sel) {
+  var form = (sel && sel.form) || document;
+  var port = form.querySelector('input[name="proxy_port"]');
+  if (!port) return;
+  var v = String(port.value || '').trim();
+  if (sel.value === 'socks5' && (v === '' || v === '8080')) port.value = '1080';
+  else if (sel.value === 'http' && (v === '' || v === '1080')) port.value = '8080';
+}
+function testProxyConfig(form) {
+  var btn = form.querySelector('button[data-test-proxy]');
+  var result = document.getElementById('proxy-config-test-result');
+  if (!form || !btn) return;
+  btn.disabled = true;
+  var old = btn.textContent;
+  btn.textContent = '检测中...';
+  if (result) { result.textContent = ''; result.className = 'test-result'; }
+  var fd = new URLSearchParams(new FormData(form));
+  fd.set('test_ajax', '1');
+  fetch('/config/proxies/test', { method: 'POST', body: fd })
+    .then(function(r) {
+      return r.json().catch(function() {
+        return { ok: false, flash: '响应解析失败（HTTP ' + r.status + '）' };
+      });
+    })
+    .then(function(data) {
+      if (result) {
+        var msg = (data && data.flash) || '未知错误';
+        result.textContent = msg;
+        result.className = 'test-result ' + ((data && data.ok) ? 'ok' : 'err');
+      }
+    })
+    .catch(function(e) {
+      if (result) { result.textContent = '请求失败: ' + e; result.className = 'test-result err'; }
+    })
+    .finally(function() {
+      btn.disabled = false;
+      btn.textContent = old;
+    });
+}
+</script>"""
+    return form_html + script
+
+
+def build_proxy_section_html(proxies: list, pool_counts: dict = None,
+                             proxy_pools: dict = None) -> str:
+    """渲染集中代理配置列表（含复制、排序、关联连接池）。
+
+    pool_counts: {proxy_id: 连接池数}；proxy_pools: {proxy_id: [{id,name},...]}。
+    """
+    rows = ""
+    proxy_count = len(proxies)
+    for i, px in enumerate(proxies):
+        pid = px["id"]
+        move_btns = build_move_buttons_html(pid, "proxies", i, proxy_count)
+        ref_count = (pool_counts or {}).get(pid, 0)
+        if ref_count > 0:
+            confirm = (f"确定删除代理 {px['name']}？"
+                       f"其下 {ref_count} 个连接池将自动解除代理绑定"
+                       f"（连接池保留，改为不使用代理）")
+        else:
+            confirm = f"确定删除代理 {px['name']}？"
+        ptype = "SOCKS5" if str(px.get("proxy_type") or "http").lower() in (
+            "socks", "socks5", "socks5h") else "HTTP"
+        linked = (proxy_pools or {}).get(pid) or []
+        if linked:
+            linked_cell = "、".join(
+                f'<a href="/config/pools/{int(p["id"])}/edit" '
+                f'rel="noopener">{_escape(p["name"])}</a>' for p in linked)
+        elif ref_count > 0:
+            linked_cell = f"{ref_count} 个连接池"
+        else:
+            linked_cell = '<span>—</span>'
+        auth_cell = (f'用户名 {_escape(px.get("proxy_user") or "")}'
+                     if str(px.get("proxy_user") or "").strip() else "无认证")
+        rows += f"""<tr id="proxy-{pid}">
+  <td><strong>{_escape(px["name"])}</strong></td>
+  <td><span class="badge badge-pool">{ptype} {_escape(px.get("proxy_host") or "")}:{int(px.get("proxy_port") or 0)}</span></td>
+  <td>{auth_cell}</td>
+  <td>{linked_cell}</td>
+  <td class="ops-cell">
+    {move_btns}
+    {_link_btn(f"/config/proxies/{pid}/edit", "编辑")}
+    {_link_btn(f"/config/proxies/{pid}/copy", "复制")}
+    {build_delete_form_html(f"/config/proxies/{pid}/delete", confirm)}
+  </td>
+</tr>"""
+    return f"""<div class="section" id="sec-proxies">
+<div class="section-title">
+  <span>🌐 代理配置</span>
+  <span class="actions">{_link_btn("/config/proxies/add", "新增代理", "btn btn-primary btn-sm")}</span>
+</div>
+<div class="table-wrap">
+<table><thead><tr>
+  <th>名称</th><th>代理地址</th><th>认证</th><th>关联连接池</th><th>操作</th>
+</tr></thead><tbody>
+{rows or build_empty_row_html(5, "暂无代理配置")}
+</tbody></table>
+</div>
+<p class="muted">代理在此集中维护；连接池只选择是否启用以及绑定哪一个可用代理，删除代理会自动解除绑定。</p>
+</div>"""
 
 
 def build_user_form_html(user: dict = None, is_edit: bool = None) -> str:
@@ -3213,9 +3496,25 @@ def build_pool_section_html(pools: list, report_counts: dict = None,
             linked_cell = f"{ref_count} 个"
         else:
             linked_cell = '<span>—</span>'
+        proxy_note = ""
+        if int(p.get("proxy_enabled") or 0):
+            ptype = "SOCKS5" if str(p.get("proxy_type") or "http").lower() in ("socks", "socks5", "socks5h") else "HTTP"
+            pname = str(p.get("proxy_name") or "").strip()
+            if pname:
+                txt = (f"代理 {pname} · {ptype} {p.get('proxy_host') or ''}:"
+                       f"{int(p.get('proxy_port') or 0)}")
+                proxy_note = (f'<div class="pool-proxy-note"><span class="badge badge-info">'
+                              f'{_escape(txt)}</span></div>')
+            elif p.get("proxy_host"):
+                proxy_note = (f'<div class="pool-proxy-note"><span class="badge badge-info">'
+                              f'代理 {ptype} {_escape(p.get("proxy_host") or "")}:'
+                              f'{int(p.get("proxy_port") or 0)}</span></div>')
+            else:
+                proxy_note = ('<div class="pool-proxy-note">'
+                              '<span class="badge badge-warn">代理未绑定</span></div>')
         rows += f"""<tr id="pool-{p['id']}">
   <td><strong>{_escape(p['name'])}</strong></td>
-  <td><span class="badge badge-pool">{_escape(p['host'])}:{p['port']}</span></td>
+  <td><span class="badge badge-pool">{_escape(p['host'])}:{p['port']}</span>{proxy_note}</td>
   <td>{_escape(p['user'])}</td>
   <td>{_escape(p['database'])}</td>
   <td>{linked_cell}</td>

@@ -96,10 +96,11 @@
 
 ## 其他硬约定（压缩；组件/页面/DOM 细节见 `render.py`，codegraph 可查符号）
 
-- **列宽体系**：宽表用 `table.table-fixed` + `<colgroup>`（`col.c-check/c-name/c-sql/c-cfg/c-pool/c-memo/c-path/c-api/c-ops`）；无 colgroup 的表保留「第 2 列 ≥156px」兜底（历史事故：清理内联 `width` 后名称列被压成一字一行）。**10 列表格已废弃**（1440 视口右栏仅 856px）。
+- **列宽体系**：宽表用 `table.table-fixed` + `<colgroup>`（`col.c-check/c-name/c-sql/c-cfg/c-pool/c-memo/c-path/c-api/c-ops`）；无 colgroup 的表保留「第 2 列 ≥156px」兜底（历史事故：清理内联 `width` 后名称列被压成一字一行）。**10 列表格已废弃**
 - **class 不得撞名**：`.sql-head` 是「SQL 列表头」钩子，曾被挪用为代码工具条致表头错乱；代码面工具条统一用 `.code-head`。
 - **动态类必须有样式**：JS 运行时切换的 `.hidden`/`.show`/`.fading-out`/`.row-highlight`/`.btn.loading`/`.filter-input-touch`/`query-loading-overlay.show` 必须在公共层定义（遮罩默认 `display:none`，仅 `.show` 显示）；由 JS 切 class 的组件（`.side-panel`/`.modal`）基础态必须隐藏。
-- **侧栏收缩三态记忆**：`sqlreport_sidebar_collapsed` 无值=默认、1=收起、0=展开；改语义须同步 `_SIDEBAR_BOOTSTRAP_JS`/`sbStoreWrite`/`_COMMON_CSS` 三处；读写异常 `showFlashWarn` 明示（`window.__sbStorageErr`）。
+- 代理集中页 `/config/proxies`；连接池表单 `.hidden` 切 `#pool-proxy-fields` + 下拉选代理（04 卷）。
+- **侧栏收缩三态记忆**：`sqlreport_sidebar_collapsed` 无值=默认、1=收起、0=展开；改语义须同步 `_SIDEBAR_BOOTSTRAP_JS`/`sbStoreWrite`/`_COMMON_CSS` 三处；读写异常 `showFlashWarn` 明示。
 - **报表卡片的写状态三态**（2026-10-13）：徽标 =「SQL 含写」×「allow_write」的组合，**不是** allow_write 单值——纯读无标 / 含写拒绝=黄「禁止写」/ 含写放行=红「写操作」（`report.render_report_selector._badge`）。旧实现 `if not allow_write` 误挂红标（用户噪音）。
 - **执行失败错误引导**（2026-10-19）：统一走 `report.render_sql_error_section` 三段式 + 正文【编辑】链接 + 右侧「编辑报表」按钮（`target=_blank`）；文案字典 `report._ERROR_GUIDES`——**新增错误类型就加词条**（用户不懂程序）；`report_id<=0` 预览不出口。样式在 `_COMMON_CSS`，禁页面级补丁。
 - **树/列表行的点击语义（交互统一，2026-10-12）**：一次点击只能有一件事。折叠必须归**独立箭头**（`.cat-expand` / `[data-chevron]`），行点击做本树主职责（`/config/reports` 左树 = `catTreeLocate` 滚动定位 + `.row-highlight` 高亮；报表中心 `#rc-tree` = 筛选/选中）。新增树组件须同时提供：行级主行为 + 独立展开箭头。
@@ -107,8 +108,8 @@
 - **`buildReportUrl(overrides)`**：报表页 URL 唯一构造，显式处理 id/page_size/result/sort/dir/cols，其余参数（`nested_filter`、`sql_query`、`f_*`、`op_*`）一律透传。
 - **JSON 导出恒 UTF-8**：`export.handle_export` 强制 `charset="utf8"`（含 ZIP 内 json）；面板选 JSON 时字符集置 UTF-8 并禁用，CSV 默认 GBK。镜像控件不带 `name`。
 - **导出「输出到」/「文本标记」三选一**：见 03 导出段。
-- **`_PAGE_HEADER_TEMPLATE.substitute` 有两处调用**（`render_page_header` 与 `render_audit_page`）：新增模板占位符必须两处同步传参，漏一处即 `KeyError`。
-- 验收脚本自身的坑（陈旧 cookie、`Page.navigate` 清空 `window.*`、选择器想当然、`children` 下标被占位元素污染、拖到自己身上是 no-op）见 `08-testing-conventions.md` 易踩坑 #22、#28 与「两败必停」。
+- **`_PAGE_HEADER_TEMPLATE.substitute` 两处调用**（`render_page_header`/`render_audit_page`）：新增占位符须两处同步，漏一处即 `KeyError`。
+- 验收脚本自身坑（陈旧 cookie、`.navigate` 清空 `window.*`、选择器想当然、`children` 下标被占位污染、拖自己是 no-op）见 `08-testing-conventions.md` 坑 #22/#28 与「两败必停」。
 
 ## 改 UI 前阅读顺序
 

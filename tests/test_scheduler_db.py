@@ -105,7 +105,12 @@ class TestMigration16(unittest.TestCase):
                     name TEXT UNIQUE NOT NULL, host TEXT NOT NULL,
                     port INTEGER NOT NULL DEFAULT 3306, user TEXT NOT NULL,
                     password TEXT NOT NULL, database TEXT NOT NULL,
-                    sort_order INTEGER NOT NULL DEFAULT 0);
+                    proxy_enabled INTEGER NOT NULL DEFAULT 0, proxy_id INTEGER, sort_order INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS proxies (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL,
+            proxy_type TEXT NOT NULL DEFAULT 'http', proxy_host TEXT NOT NULL,
+            proxy_port INTEGER NOT NULL, proxy_user TEXT NOT NULL DEFAULT '',
+            proxy_password TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE report_configs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT UNIQUE NOT NULL,

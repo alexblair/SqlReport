@@ -33,7 +33,18 @@ _SQL_CREATE_CONNECTION_POOLS = """CREATE TABLE IF NOT EXISTS connection_pools (
     user        TEXT    NOT NULL,
     password    TEXT    NOT NULL,
     database    TEXT    NOT NULL,
-    sort_order  INTEGER NOT NULL DEFAULT 0
+    proxy_id    INTEGER,
+    sort_order  INTEGER NOT NULL DEFAULT 0, proxy_enabled INTEGER NOT NULL DEFAULT 0, proxy_type TEXT NOT NULL DEFAULT 'http', proxy_host TEXT NOT NULL DEFAULT '', proxy_port INTEGER NOT NULL DEFAULT 0, proxy_user TEXT NOT NULL DEFAULT '', proxy_password TEXT NOT NULL DEFAULT '')"""
+
+_SQL_CREATE_PROXIES = """CREATE TABLE IF NOT EXISTS proxies (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    name            TEXT    UNIQUE NOT NULL,
+    proxy_type      TEXT    NOT NULL DEFAULT 'http',
+    proxy_host      TEXT    NOT NULL,
+    proxy_port      INTEGER NOT NULL,
+    proxy_user      TEXT    NOT NULL DEFAULT '',
+    proxy_password  TEXT    NOT NULL DEFAULT '',
+    sort_order      INTEGER NOT NULL DEFAULT 0
 )"""
 
 _SQL_CREATE_USERS = """CREATE TABLE IF NOT EXISTS users (
@@ -155,6 +166,7 @@ def init_test_db(conn: sqlite3.Connection) -> None:
         conn: 由 make_config_db() 创建的 SQLite 连接。
     """
     conn.execute(_SQL_CREATE_CONNECTION_POOLS)
+    conn.execute(_SQL_CREATE_PROXIES)
     conn.execute(_SQL_CREATE_USERS)
     conn.execute(_SQL_CREATE_REPORT_CATEGORIES)
     conn.execute(_SQL_CREATE_REPORT_CONFIGS)

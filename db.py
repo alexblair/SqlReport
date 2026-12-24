@@ -13,6 +13,8 @@ from config_db import (  # noqa: F401, F403
     _init_sqlite_migrations, _init_mysql_migrations,
     _SQLITE_SCHEMA, _MYSQL_SCHEMA,
     add_pool, get_pool, get_all_pools, update_pool, delete_pool, move_pool,
+    add_proxy, get_proxy, get_all_proxies, update_proxy, delete_proxy,
+    move_proxy, count_pools_by_proxy,
     add_user, get_user, get_user_by_id, get_all_users, update_user, delete_user,
     add_report, get_report, get_all_reports, update_report, delete_report,
     batch_delete_reports,

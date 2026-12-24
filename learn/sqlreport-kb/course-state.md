@@ -59,6 +59,7 @@
 | 派生态缓存（C-3）挂 `CachedResult`、零失效 | mastered | 改 transform / 加缓存层 |
 | 导出并入三层缓存（C-4） | mastered | 改导出 |
 | MySQL 连接池：`close()` 归还语义、`read_timeout` 进池键 | mastered | 改 query_executor |
+| MySQL 代理：集中 proxies 表、连接池 proxy_id 绑定、删代理自动解绑、`proxy_signature` 进池键、纯 Python 连接 | mastered | 改 mysql_proxy / config_pages/proxies / pools |
 | `Decimal` 必须进 isinstance 快速路径 | mastered | 改 result_transform |
 | `filter_rows` 单趟化反而更慢 | mastered | 想优化 filter 时 |
 | 测试进程会连生产 Redis（无隔离时） | mastered | 写涉及缓存的测试时 |

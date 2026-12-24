@@ -1493,6 +1493,15 @@ form.config-form .span-full{grid-column:1 / -1}
 .config-form .form-actions .test-result{font-size:var(--fs-13);font-weight:500;align-self:center}
 .config-form .form-actions .test-result.ok{color:var(--ok-ink)}
 .config-form .form-actions .test-result.err{color:var(--danger-ink)}
+.proxy-box{grid-column:1 / -1;border:1px solid var(--line);border-radius:var(--r-md);background:var(--bg-subtle);padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-3)}
+.proxy-head{display:flex;align-items:center;gap:8px;font-weight:600;font-size:var(--fs-13);color:var(--ink-2)}
+.proxy-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-3) var(--sp-4)}
+.proxy-test-row{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap}
+.proxy-test-row .test-result{font-size:var(--fs-13);font-weight:500}
+.proxy-test-row .test-result.ok{color:var(--ok-ink)}
+.proxy-test-row .test-result.err{color:var(--danger-ink)}
+.pool-proxy-note{margin-top:4px}
+@media (max-width:640px){.proxy-grid{grid-template-columns:1fr}}
 .sched-reports-wrap{max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--bg-surface)}
 table.sched-reports{width:100%;border-collapse:separate;border-spacing:0;font-size:var(--fs-12)}
 table.sched-reports thead th{position:sticky;top:0;background:var(--bg-subtle);text-align:left;padding:8px 12px;
