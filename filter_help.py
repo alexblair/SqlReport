@@ -675,74 +675,188 @@ def filter_help_content() -> dict:
     }
 
 
-def render_filter_help() -> str:
-    """渲染筛选语法帮助片段：? 入口 + 弹窗（默认收起）+ 开关 JS。
+_FILTER_SYNTAX_HELP_JS = r"""
+var fhTrigger = null, fhOpen = false, fhManual = false;
 
-    报表页筛选操作区与审计页筛选表单旁各调用一次，两页共用同一
-    内容源与渲染函数。弹窗默认收起（display:none），点击 ? 展开，
-    点击弹窗内“知道了”或页面其他区域收起。
-    """
-    sections_html = ""
+function fhSheetMode(){
+  if (window.innerWidth < 768) return true;
+  var coarse = false;
+  try { coarse = window.matchMedia && window.matchMedia('(pointer:coarse)').matches; } catch (e) {}
+  return !!(coarse && window.innerWidth < 1100);
+}
+function fhPlace(btn){
+  var pop = document.getElementById('fh-pop'); if (!pop || !btn) return;
+  var r = btn.getBoundingClientRect();
+  pop.style.visibility = 'hidden';
+  var w = pop.offsetWidth, h = pop.offsetHeight;
+  var vw = document.documentElement.clientWidth || window.innerWidth;
+  var vh = window.innerHeight || document.documentElement.clientHeight;
+  /* 优先向按钮右侧展开，空间不足则翻到左侧；整体钳制在视口内，不被侧栏遮住 */
+  var left = r.right + 8;
+  if (left + w > vw - 12) left = r.left - w - 8;
+  if (left < 12) left = Math.max(12, Math.min(vw - w - 12, r.left));
+  var top = r.bottom + 8;
+  if (top + h > vh - 12) {
+    var up = r.top - 8 - h;
+    top = up >= 12 ? up : Math.max(12, vh - 12 - h);
+  }
+  pop.style.left = left + 'px';
+  pop.style.top = top + 'px';
+  pop.style.visibility = '';
+}
+function fhCloneSections(manual){
+  var box = document.createElement('div');
+  box.innerHTML = document.getElementById('fh-src').innerHTML;
+  var secs = box.querySelectorAll('.nf-help-sec');
+  Array.prototype.forEach.call(secs, function(sec, i){
+    if (manual || i === 0) sec.setAttribute('open', '');
+  });
+  return box;
+}
+function filterSyntaxHelpOpen(btn){
+  if (fhOpen && !fhManual && fhTrigger === btn) { filterSyntaxHelpClose(true); return; }
+  filterSyntaxHelpClose(false);
+  fhTrigger = btn;
+  fhManual = false;
+  fhOpen = true;
+  btn.setAttribute('aria-expanded', 'true');
+  var pop = document.getElementById('fh-pop');
+  var sheet = document.getElementById('fh-sheet');
+  var backdrop = document.getElementById('fh-backdrop');
+  if (fhSheetMode()){
+    document.getElementById('fh-sheet-body').innerHTML = '';
+    document.getElementById('fh-sheet-body').appendChild(fhCloneSections(true));
+    sheet.classList.add('on');
+    backdrop.classList.add('on');
+    var x = sheet.querySelector('.nf-help-x'); if (x) try { x.focus(); } catch (e) {}
+  } else {
+    document.getElementById('fh-pop-body').innerHTML = '';
+    document.getElementById('fh-pop-body').appendChild(fhCloneSections(false));
+    pop.classList.add('on');
+    fhPlace(btn);
+    var px = pop.querySelector('.nf-help-x'); if (px) try { px.focus(); } catch (e) {}
+  }
+}
+function filterSyntaxHelpClose(returnFocus){
+  var pop = document.getElementById('fh-pop');
+  var sheet = document.getElementById('fh-sheet');
+  var panel = document.getElementById('fh-panel');
+  var backdrop = document.getElementById('fh-backdrop');
+  if (pop) { pop.classList.remove('on'); pop.style.visibility = ''; }
+  if (sheet) sheet.classList.remove('on');
+  if (panel) panel.classList.remove('on');
+  if (backdrop) backdrop.classList.remove('on');
+  if (fhTrigger) fhTrigger.setAttribute('aria-expanded', 'false');
+  if (returnFocus && fhTrigger && fhTrigger.focus) { try { fhTrigger.focus(); } catch (e) {} }
+  fhTrigger = null; fhOpen = false; fhManual = false;
+}
+function filterSyntaxHelpPanel(){
+  var btn = fhTrigger;
+  filterSyntaxHelpClose(false);
+  fhTrigger = btn; fhOpen = true; fhManual = true;
+  var body = document.getElementById('fh-panel-body');
+  document.getElementById('fh-panel-search').value = '';
+  body.innerHTML = '';
+  body.appendChild(fhCloneSections(true));
+  document.getElementById('fh-panel').classList.add('on');
+  document.getElementById('fh-backdrop').classList.add('on');
+  try { document.getElementById('fh-panel-search').focus(); } catch (e) {}
+}
+function filterSyntaxHelpSearch(q){
+  q = String(q || '').replace(/^\s+|\s+$/g, '').toLowerCase();
+  var root = document.getElementById('fh-panel-body'); if (!root) return;
+  Array.prototype.forEach.call(root.querySelectorAll('.nf-help-sec'), function(sec){
+    sec.style.display = (!q || sec.textContent.toLowerCase().indexOf(q) >= 0) ? '' : 'none';
+  });
+}
+document.addEventListener('click', function(e){
+  if (!fhOpen || fhManual) return;
+  if (e.target.closest && (e.target.closest('.filter-help-btn') || e.target.closest('#fh-pop'))) return;
+  if (fhSheetMode()) return;
+  filterSyntaxHelpClose(false);
+});
+document.addEventListener('keydown', function(e){
+  if (!fhOpen || e.key !== 'Escape') return;
+  filterSyntaxHelpClose(true);
+});
+window.addEventListener('resize', function(){
+  if (fhOpen && !fhManual && !fhSheetMode()) fhPlace(fhTrigger);
+});
+window.addEventListener('scroll', function(){
+  if (fhOpen && !fhManual && !fhSheetMode()) fhPlace(fhTrigger);
+}, true);
+"""
+
+
+def _filter_help_sections_html() -> str:
+    """由结构化单一来源生成折叠分区 HTML（标题/说明/案例表 + 要点）。"""
+    parts = []
     for sec in _FILTER_HELP_SECTIONS:
-        table_rows = ""
+        rows = ""
         for row in sec["examples"]:
-            table_rows += "<tr>"
-            for col_idx, val in enumerate(row):
-                if col_idx == 1:
-                    table_rows += f"<td><code style=\"font-family:monospace;background:#f1f5f9;padding:1px 6px;border-radius:4px;white-space:nowrap\">{val}</code></td>"
+            rows += "<tr>"
+            for idx, val in enumerate(row):
+                if idx == 1:
+                    rows += f'<td><code>{html.escape(val)}</code></td>'
                 else:
-                    table_rows += f"<td>{val}</td>"
-            table_rows += "</tr>"
-        sections_html += (
-            f'<div>'
-            f'<div>{sec["title"]}</div>'
-            f'<div>{sec["desc"]}</div>'
-            f'<table>'
-            f'<tr style="text-align:left"><th>{_HEADER_FILTER_COL}</th>'
-            f'<th>输入</th>'
-            f'<th>效果</th></tr>'
-            f'{table_rows}'
-            f'</table>'
-            f'</div>'
+                    rows += f"<td>{html.escape(val)}</td>"
+            rows += "</tr>"
+        parts.append(
+            '<details class="nf-help-sec">'
+            f'<summary><b>{html.escape(sec["title"])}</b></summary>'
+            f'<p class="nf-help-desc">{html.escape(sec["desc"])}</p>'
+            '<table><tr>'
+            f'<th>{_HEADER_FILTER_COL}</th><th>输入</th><th>效果</th>'
+            f'</tr>{rows}</table></details>'
         )
+    notes = "".join(f"<li>{html.escape(n)}</li>" for n in _FILTER_HELP_NOTES)
+    parts.append(f'<ul class="fh-notes">{notes}</ul>')
+    return "".join(parts)
 
-    notes_html = "".join(f"<li>{n}</li>" for n in _FILTER_HELP_NOTES)
 
-    return f"""
-<div class="filter-help" style="position:relative;display:inline-block">
-  <button type="button" class="filter-help-btn" onclick="toggleFilterHelp(this)"
-    title="筛选语法说明" style="width:24px;height:24px;border-radius:50%;border:1px solid #cbd5e1;
-    background:#fff;color:#475569;font-size:13px;font-weight:700;line-height:1;
-    cursor:pointer;display:inline-flex;align-items:center;justify-content:center">?</button>
-  <div class="filter-help-popup" style="display:none;position:absolute;right:0;top:100%;z-index:999;
-    width:360px;max-width:80vw;background:#fff;border:1px solid #e2e8f0;border-radius:8px;
-    box-shadow:0 10px 30px rgba(0,0,0,.15);padding:14px 16px;margin-top:6px;
-    text-align:left;font-size:13px;line-height:1.6">
-    <div>筛选语法说明</div>
-    {sections_html}
-    <ul>{notes_html}</ul>
-    <div style="text-align:right">
-      <button type="button" class="btn btn-sm btn-primary" onclick="toggleFilterHelp(this)">知道了</button>
-    </div>
-  </div>
-</div>
-<style>
-.filter-help-btn:hover {{ border-color:#4f46e5; color:#4f46e5; }}
-.filter-help-popup td {{ padding:2px 4px; vertical-align:top; }}
-.filter-help-popup th {{ border-bottom:1px solid #e2e8f0; }}
-</style>
-<script>
-function toggleFilterHelp(btn) {{
-  var pop = btn.closest('.filter-help').querySelector('.filter-help-popup');
-  if (pop.style.display === 'none' || !pop.style.display) {{
-    pop.style.display = 'block';
-  }} else {{
-    pop.style.display = 'none';
-  }}
-}}
-document.addEventListener('click', function (e) {{
-  if (!e.target.closest('.filter-help')) {{
-    document.querySelectorAll('.filter-help-popup').forEach(function (p) {{ p.style.display = 'none'; }});
-  }}
-}});
-</script>"""
+def render_filter_help() -> str:
+    """渲染筛选语法帮助：? 入口 + 复用规则页卡 nf-help 三层组件。
+
+    L1：PC 视口锚定浮层（#fh-pop）/ 触屏底部抽屉（#fh-sheet + #fh-backdrop）；
+    L2：PC 右侧完整语法抽屉（.side-panel.nf-help-panel，含搜索）；
+    内容与规则页卡同源原则一致，只渲染一份到隐藏的 #fh-src，打开时按需克隆。
+    报表页筛选操作区与审计页筛选表单旁共用此函数。
+    """
+    return (
+        '<button type="button" class="filter-help-btn" '
+        'onclick="filterSyntaxHelpOpen(this)" title="筛选语法说明" '
+        'aria-label="筛选语法说明" aria-expanded="false">?</button>'
+        '<div class="nf-help-backdrop" id="fh-backdrop" '
+        'onclick="filterSyntaxHelpClose(true)"></div>'
+        '<div class="nf-help-pop" id="fh-pop" role="dialog" aria-label="筛选语法说明">'
+        '<div class="nf-help-head"><b>筛选语法说明</b>'
+        '<button type="button" class="nf-help-x" aria-label="关闭帮助" '
+        'onclick="filterSyntaxHelpClose(true)">✕</button></div>'
+        '<div class="nf-help-body" id="fh-pop-body"></div>'
+        '<div class="nf-help-foot"><span class="nf-help-hint">支持多值、通配符与转义</span>'
+        '<button type="button" class="nf-help-link" '
+        'onclick="filterSyntaxHelpPanel()">查看完整语法 →</button></div>'
+        '</div>'
+        '<section class="nf-help-sheet" id="fh-sheet" role="dialog" aria-modal="true" '
+        'aria-label="筛选语法说明">'
+        '<div class="nf-help-grip"></div>'
+        '<div class="nf-help-head"><b>筛选语法说明</b>'
+        '<button type="button" class="nf-help-x" aria-label="关闭帮助" '
+        'onclick="filterSyntaxHelpClose(true)">✕</button></div>'
+        '<div class="nf-help-body" id="fh-sheet-body"></div>'
+        '<div class="nf-help-foot"><span class="nf-help-hint">已展开全部语法</span>'
+        '<button type="button" class="nf-help-link" '
+        'onclick="filterSyntaxHelpPanel()">查看完整语法 →</button></div>'
+        '</section>'
+        '<aside class="side-panel nf-help-panel" id="fh-panel" role="dialog" aria-modal="true" '
+        'aria-label="筛选语法（完整）">'
+        '<div class="panel-head"><h3>筛选语法（完整）</h3>'
+        '<button type="button" class="nf-help-x" aria-label="关闭帮助" '
+        'onclick="filterSyntaxHelpClose(true)">✕</button></div>'
+        '<div class="nf-help-search"><input type="search" id="fh-panel-search" '
+        'placeholder="搜语法或示例" oninput="filterSyntaxHelpSearch(this.value)"></div>'
+        '<div class="nf-help-body" id="fh-panel-body"></div>'
+        '</aside>'
+        '<div id="fh-src" hidden>' + _filter_help_sections_html() + '</div>'
+        '<script>' + _FILTER_SYNTAX_HELP_JS + '</script>'
+    )

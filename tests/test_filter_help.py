@@ -52,7 +52,7 @@ class TestFilterHelpContent(unittest.TestCase):
         html = render_filter_help()
         self.assertEqual(src.count("想筛选"), 1)   # 仅渲染代码里的统一表头
         self.assertEqual(html.count("想筛选"), 5)  # 五个分区表头各一次
-        self.assertEqual(html.count("筛选语法说明"), 2)  # 按钮 title + 弹窗标题
+        self.assertEqual(html.count("筛选语法说明"), 6)  # 按钮 title/aria + 浮层/底抽 aria/标题
 
     def test_copy_matches_implementation_semantics(self):
         """文案与 parse_filter_expr 语义逐条一致（转义/空段/通配/AND）"""
@@ -69,38 +69,44 @@ class TestFilterHelpContent(unittest.TestCase):
 
 
 class TestFilterHelpRender(unittest.TestCase):
-    """弹窗渲染与交互动作（observable-assertions）"""
+    """筛选语法帮助三层承载（复用规则页卡 nf-help，L1 浮层 / L2 右侧抽屉 / 移动端底抽）"""
 
     def test_popup_default_collapsed(self):
-        """弹窗默认收起：display:none 在渲染产物中"""
-        self.assertIn("display:none", render_filter_help())
+        """L1 浮层默认收起：无 .on，内容单一来源隐藏"""
+        html = render_filter_help()
+        self.assertIn('class="nf-help-pop" id="fh-pop"', html)
+        self.assertNotIn('class="nf-help-pop on"', html)
+        self.assertIn('id="fh-src" hidden', html)
 
     def test_trigger_button_present(self):
-        """常驻 ? 入口按钮存在，且带筛选语法说明标题"""
+        """常驻 ? 入口按钮存在，且带筛选语法说明标题与 aria-expanded"""
         html = render_filter_help()
         self.assertIn('class="filter-help-btn"', html)
         self.assertIn("?", html)
-        self.assertIn("title=\"筛选语法说明\"", html)
+        self.assertIn('title="筛选语法说明"', html)
+        self.assertIn('aria-expanded="false"', html)
+        self.assertIn('onclick="filterSyntaxHelpOpen(this)"', html)
 
-    def test_toggle_js_has_expand_collapse_branches(self):
-        """开关 JS 同时具备展开与收起分支"""
+    def test_three_layers_and_right_side_panel(self):
+        """L1 浮层 / 移动端底抽 / L2 右侧抽屉与搜索，均带关闭按钮"""
+        html = render_filter_help()
+        for token in ('id="fh-pop"', 'id="fh-sheet"', 'id="fh-backdrop"',
+                      'class="side-panel nf-help-panel" id="fh-panel"',
+                      'id="fh-panel-search"', '查看完整语法 →',
+                      'aria-label="关闭帮助"', 'role="dialog"', 'aria-modal="true"'):
+            self.assertIn(token, html)
+        self.assertNotIn('class="filter-help-popup"', html)
+        self.assertNotIn('toggleFilterHelp', html)
+
+    def test_controller_branches(self):
+        """开/关/右侧抽屉/搜索/视口钳制与 Esc/外部点击关闭"""
         js = render_filter_help()
-        self.assertIn("function toggleFilterHelp", js)
-        self.assertIn("display = 'block'", js)
-        self.assertIn("display = 'none'", js)
-        self.assertIn("onclick=\"toggleFilterHelp(this)\"", js)
-
-    def test_click_outside_closes_popup(self):
-        """点击弹窗外区域收起所有弹窗的分支存在"""
-        js = render_filter_help()
-        self.assertIn("addEventListener('click'", js)
-        self.assertIn("closest('.filter-help')", js)
-        self.assertIn("querySelectorAll('.filter-help-popup')", js)
-
-    def test_popup_contains_close_button(self):
-        """弹窗内提供“知道了”收起按钮"""
-        self.assertIn("知道了", render_filter_help())
-
+        for token in ('function filterSyntaxHelpOpen', 'function filterSyntaxHelpClose',
+                      'function filterSyntaxHelpPanel', 'function filterSyntaxHelpSearch',
+                      'function fhPlace', 'left = r.right + 8', 'left = r.left - w - 8',
+                      "e.key !== 'Escape'", "addEventListener('click'",
+                      'filterSyntaxHelpSearch(this.value)'):
+            self.assertIn(token, js)
 
 
 class TestNestedFilterHelpContent(unittest.TestCase):

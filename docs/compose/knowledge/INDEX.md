@@ -100,6 +100,7 @@
 | 筛选值匹配 | `result_transform.parse_filter_expr` | report / export / api / audit |
 | 嵌套筛选 | `parse_nested_filter` + `validate_nested_filter` | report / export / api |
 | 排序/列选择 | `sort_rows` / `select_columns` | report / export / api |
+| 冻结列展示态 | `report.parse_freeze` + `render.build_table_header_html(freeze_param)` + `ui_assets.py` `#reportDataTable .frozen` | report（`freeze=N` / 规则 JSON `freeze_cols`） |
 | 筛选帮助文案 | `filter_help.py`（普通筛选 + 嵌套「值怎么写」三层；日期解析 JS `nfHelpResolve` 与 `result_transform.resolve_expression` 同语义） | report / audit |
 | 写护栏文案 | `report.WRITE_DENIED_MESSAGE` 等 | report / export / api / config 编辑 |
 | MySQL 集中代理与隧道 | `mysql_proxy.py`（`proxy_config_from_row` / `proxy_config_error` / `proxy_signature` / `open_proxy_tunnel` / `test_proxy` / `probe_proxy_service` / `connect_with_proxy`） | `config_pages/proxies`、`config_pages/pools`、`query_executor`、`config_db` 条目 |

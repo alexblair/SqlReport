@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>确认稿：报表数据表 · 折行限高 / 表头常驻 / 单元格全文</title>
+<style>
+  :root{
+    --bg-app:#f4f6f9; --bg-surface:#fff; --bg-subtle:#f7f8fa; --bg-sunken:#f1f3f7;
+    --bg-hover:#f5f7fa; --line:#dde0e4; --line-soft:#e8eaee; --line-strong:#c1c4cb;
+    --ink-1:#11151d; --ink-2:#555b68; --ink-3:#6c717c; --ink-4:#9a9ea7;
+    --accent:#5d61e0; --accent-hover:#4e4ecc; --accent-press:#3e3caa;
+    --accent-ink:#3e3caa; --accent-soft:#f4f6ff; --accent-soft-2:#e7ebff; --accent-line:#d1d9ff;
+    --ok:#048b56; --ok-ink:#00643a; --ok-soft:#e6f9ed; --ok-line:#b8e8cd;
+    --warn:#d78c00; --warn-ink:#9a5700; --warn-soft:#fff4e0; --warn-line:#f5ddb0;
+    --danger:#d02b31; --danger-ink:#a9131f; --danger-soft:#ffefed; --danger-line:#f8cdc9;
+    --code-bg:#0f131b; --code-bg-2:#191d26; --code-border:#292e37;
+    --code-ink:#e2e6ef; --code-dim:#9fa5b0;
+    --fs-11:11px; --fs-12:12px; --fs-13:13px; --fs-14:14px; --fs-16:16px; --fs-22:22px;
+    --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px;
+    --r-xs:4px; --r-sm:6px; --r-md:10px; --r-lg:14px; --r-full:999px;
+    --sh-2:0 2px 4px rgba(17,21,29,.04), 0 8px 20px -6px rgba(17,21,29,.12);
+    --sh-3:0 4px 8px rgba(17,21,29,.05), 0 24px 56px -16px rgba(17,21,29,.26);
+    --t-fast:120ms; --t-med:180ms; --ease:cubic-bezier(.2,.8,.2,1);
+    --font-sans:"Inter","SF Pro Text",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    --font-mono:"JetBrains Mono","SFMono-Regular",ui-monospace,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:var(--font-sans);font-size:14px;line-height:1.6;background:var(--bg-app);color:var(--ink-1)}
+  button,select,input{font:inherit}
+  code{font-family:var(--font-mono);background:var(--bg-sunken);padding:1px 5px;border-radius:4px;font-size:12px}
+
+  .wrap{max-width:1460px;margin:22px auto;padding:0 16px 56px}
+  .banner{background:var(--accent-soft);border:1px solid var(--accent-line);color:#312e81;padding:12px 14px;border-radius:10px;margin-bottom:14px}
+  .banner strong{display:block;margin-bottom:2px}
+  .card{background:var(--bg-surface);border:1px solid var(--line);border-radius:var(--r-md);padding:14px 16px;margin-bottom:14px}
+  h1{font-size:21px;line-height:1.35;margin:0 0 4px}
+  h2{font-size:15px;margin:0 0 8px}
+  h3{font-size:13px;margin:12px 0 6px;color:var(--ink-2)}
+  ul{margin:6px 0 0;padding-left:18px}
+  li{margin:4px 0}
+  .muted{color:var(--ink-3);font-size:13px}
+  .small{font-size:12px;color:var(--ink-3);line-height:1.7}
+  .cols2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media (max-width:900px){.cols2{grid-template-columns:1fr}}
+  .tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:var(--r-full);background:var(--accent-soft);color:var(--accent-ink);border:1px solid var(--accent-line);vertical-align:1px;margin-right:4px}
+  .tag.gray{background:var(--bg-sunken);color:var(--ink-2);border-color:var(--line)}
+
+  /* ---------- 演示控制条 ---------- */
+  .devbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:12px;color:var(--ink-3)}
+  .devbar .sp{flex:1}
+  .devbtn{border:1px solid var(--line-strong);background:#fff;color:var(--ink-2);border-radius:var(--r-full);padding:5px 12px;font-size:12px;cursor:pointer}
+  .devbtn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .sizebar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 10px;padding:6px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:#fff;font-size:11px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+  .sizebar b{color:var(--ink-1);font-weight:600}
+  .sizebar .live-dot{width:6px;height:6px;border-radius:50%;background:var(--ok);display:inline-block;margin-right:4px}
+  .stage-wrap{display:flex;justify-content:center}
+  .stage-wrap.fullscreen{position:fixed;inset:0;z-index:100;display:block;padding:12px;background:var(--bg-app);overflow:auto}
+  .stage{width:100%;max-width:none;transition:none}
+  .stage[data-width="fluid"]{max-width:none}
+  .stage[data-width="1440"]{max-width:1440px}
+  .stage[data-width="900"]{max-width:900px}
+  .stage[data-width="mobile"]{max-width:390px}
+  .device-note{font-size:12px;color:var(--ink-3);margin:8px 0 0;text-align:center}
+
+  /* ---------- 模拟报表应用框（随视口自适应的固定工作区，内部不整页滚动） ---------- */
+  .app{position:relative;height:clamp(360px,74vh,860px);min-height:300px;max-width:100%;margin:0 auto;border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;background:var(--bg-app);box-shadow:var(--sh-2);display:flex;flex-direction:column;transition:none}
+  .app-resizer{position:absolute;right:2px;bottom:2px;z-index:22;width:20px;height:20px;cursor:nwse-resize;touch-action:none;
+    background:linear-gradient(135deg,transparent 0 45%,var(--line-strong) 45% 55%,transparent 55% 68%,var(--line-strong) 68% 78%,transparent 78%);
+    border-radius:0 0 var(--r-lg) 0;opacity:.75}
+  .app-resizer:hover{opacity:1}
+  .app-top{height:40px;flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:0 16px;background:#fff;border-bottom:1px solid var(--line);font-size:13px;color:var(--ink-3)}
+  .app-top .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block}
+  .app-main{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 16px 12px;overflow:auto}
+
+  /* 页头（在固定工作区里不 sticky，不覆盖表头） */
+  .page-head{flex:0 0 auto;display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;padding:10px 0 8px;border-bottom:1px solid var(--line)}
+  .page-head .head-l{min-width:0;flex:1 1 auto}
+  .crumb{font-size:12px;color:var(--ink-3);margin-bottom:3px}
+  .page-head h1{font-size:19px;line-height:26px;margin:0}
+  .page-head .sub{margin-top:2px;font-size:12px;color:var(--ink-3)}
+  .page-head .actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .badge-ok{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:var(--r-full);background:var(--ok-soft);border:1px solid var(--ok-line);color:var(--ok-ink);font-size:11px;font-weight:500;white-space:nowrap}
+  .badge-ok::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ok)}
+
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:29px;padding:0 10px;border-radius:var(--r-sm);border:1px solid transparent;background:transparent;color:var(--ink-1);font-size:12px;font-weight:500;line-height:1;cursor:pointer;white-space:nowrap;transition:all var(--t-fast) var(--ease)}
+  .btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn-secondary{background:#fff;border-color:var(--line-strong);color:var(--ink-2)}
+  .btn-secondary:hover{border-color:var(--accent-line);color:var(--ink-1)}
+  .btn-secondary.active{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-ink);font-weight:600}
+  .btn-sm{height:27px;padding:0 8px;font-size:12px}
+
+  /* 页签 + 工具行（固定高度，不参与滚动） */
+  .tabs{flex:0 0 auto;display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:8px;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{border:0;background:transparent;color:var(--ink-3);padding:7px 10px;font-size:12px;cursor:pointer;position:relative;white-space:nowrap}
+  .tab.active{color:var(--ink-1);font-weight:600}
+  .tab.active::after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:2px;border-radius:2px;background:var(--accent)}
+  .toolbar{flex:0 0 auto;display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:2px 0 8px}
+  .toolbar .meta{font-size:12px;color:var(--ink-3);white-space:nowrap}
+  .toolbar .grow{flex:1}
+  .toolbar .seg{display:inline-flex;align-items:center;padding:2px;gap:2px;background:var(--bg-sunken);border:1px solid var(--line);border-radius:var(--r-sm)}
+  .toolbar .seg button{border:0;background:transparent;color:var(--ink-2);font-size:11px;padding:3px 8px;border-radius:var(--r-xs);cursor:pointer;line-height:16px}
+  .toolbar .seg button[aria-pressed="true"]{background:#fff;color:var(--accent-ink);font-weight:600;box-shadow:0 1px 2px rgba(17,21,29,.08)}
+  .sort-bar{flex:0 0 auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:0 0 8px;font-size:12px;color:var(--ink-3)}
+  .sort-tag{display:inline-flex;align-items:center;gap:4px;background:var(--accent-soft);border:1px solid var(--accent-line);color:var(--accent-ink);border-radius:var(--r-full);padding:2px 8px;font-weight:500}
+
+  /* ---------- 表格工作区：占满剩余高度，内部滚动 ---------- */
+  .table-wrap{
+    flex:1 1 auto;min-height:180px;width:100%;overflow:auto;overscroll-behavior:contain;
+    background:var(--bg-surface);border:1px solid var(--line);border-radius:var(--r-md);
+  }
+  table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:12px}
+  th,td{text-align:left;border-bottom:1px solid var(--line-soft);vertical-align:middle}
+
+  /* 表头两行都吸顶：列名行 top:0；快筛行 top:38px */
+  thead th{
+    position:sticky;top:0;z-index:10;height:38px;padding:0 12px;white-space:nowrap;
+    background:var(--bg-subtle);color:var(--ink-2);font-size:12px;font-weight:600;
+    border-bottom:1px solid var(--line);
+  }
+  thead .qf-row td{
+    position:sticky;top:38px;z-index:9;height:42px;padding:4px 8px;
+    background:var(--bg-subtle);border-bottom:1px solid var(--line);
+  }
+  .th-inner{display:inline-flex;align-items:center;gap:5px}
+  .th-inner .arrows{display:inline-flex;flex-direction:column;font-size:7px;line-height:7px;color:var(--ink-4)}
+  .th-inner .arrows .on{color:var(--accent)}
+  .qf-row .filter-row{display:flex;align-items:center;gap:2px}
+  .qf-row select{height:26px;font-size:11px;padding:0 18px 0 6px;border:1px solid var(--line-soft);border-radius:var(--r-xs);background:#fff;color:var(--ink-2);width:74px;flex:0 0 auto}
+  .qf-row input{height:26px;font-size:11px;padding:0 6px;border:1px solid var(--line-soft);border-radius:var(--r-xs);background:#fff;color:var(--ink-1);width:112px;min-width:0}
+  .qf-row input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft-2)}
+
+  tbody td{padding:8px 12px;color:var(--ink-1);background:var(--bg-surface)}
+  tbody tr:hover td{background:var(--bg-hover)}
+  tbody tr:last-child td{border-bottom:0}
+  td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  td.nowrap{white-space:nowrap}
+  .cell-inner{
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+    max-width:320px;line-height:18px;word-break:break-word;overflow-wrap:anywhere;
+  }
+  td.num .cell-inner,.cell-inner.short{max-width:none;-webkit-line-clamp:1}
+  .full-mode .cell-inner{display:block;-webkit-line-clamp:unset;overflow:visible;max-height:none}
+  .full-mode td{padding-top:8px;padding-bottom:8px}
+
+  /* 紧凑模式：被截断单元格可点击查看全文 */
+  tbody td.truncated{cursor:pointer;position:relative}
+  tbody td.truncated .cell-inner{position:relative}
+  tbody td.truncated:hover .cell-inner{color:var(--accent-ink)}
+  tbody td.truncated::after{
+    content:"查看全文 ↗";position:absolute;right:8px;bottom:3px;font-size:10px;line-height:14px;
+    color:var(--accent-ink);background:var(--bg-surface);border:1px solid var(--accent-line);
+    border-radius:var(--r-full);padding:0 6px;opacity:0;pointer-events:none;transition:opacity var(--t-fast) var(--ease);
+  }
+  tbody td.truncated:hover::after,tbody td.truncated:focus-visible::after{opacity:1}
+  .full-mode tbody td.truncated{cursor:default}
+  .full-mode tbody td.truncated::after{display:none}
+
+  /* 任意前缀列冻结：A..N 前缀列左吸（每列 left 偏移由 JS 按实测列宽写入 --freeze-left） */
+  .frozen{position:sticky !important;left:var(--freeze-left,0px)}
+  thead tr > .frozen{z-index:15;background:var(--bg-subtle)}
+  thead tr:first-child > .frozen{z-index:17}
+  thead .qf-row .frozen{z-index:14;top:38px}
+  tbody tr > td.frozen{z-index:5;background:var(--bg-surface)}
+  tbody tr:hover > td.frozen{background:var(--bg-hover)}
+  .frozen.frozen-edge{box-shadow:1px 0 0 var(--line-strong)}
+  .table-wrap.x-scrolled .frozen.frozen-edge{box-shadow:2px 0 7px rgba(17,21,29,.13)}
+  .th-pin{display:inline-grid;place-items:center;width:18px;height:18px;margin-left:4px;padding:0;border:1px solid transparent;
+    border-radius:var(--r-xs);background:transparent;color:var(--ink-4);cursor:pointer;vertical-align:middle;flex:0 0 auto}
+  .th-pin:hover{background:var(--bg-active);color:var(--ink-1);border-color:var(--line)}
+  .th-pin[aria-pressed="true"]{color:var(--accent-ink);background:var(--accent-soft);border-color:var(--accent-line)}
+  .th-pin svg{width:11px;height:11px;fill:currentColor;display:block}
+  .freeze-chip{display:inline-flex;align-items:center;height:27px;padding:0 9px;border-radius:var(--r-full);
+    background:var(--bg-sunken);border:1px solid var(--line);color:var(--ink-3);font-size:11px;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+  .freeze-chip.on{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-ink);font-weight:600}
+  .btn[disabled]{opacity:.45;cursor:not-allowed}
+
+  /* 底部条（在固定视口内，横向滚动条始终在表格容器底部可见） */
+  .pagination{flex:0 0 auto;display:flex;align-items:center;justify-content:center;gap:5px;padding:8px 0 0;font-size:12px;color:var(--ink-3)}
+  .pagination .pg{display:inline-grid;place-items:center;min-width:26px;height:26px;border-radius:var(--r-sm);border:1px solid var(--line);background:#fff;color:var(--ink-2)}
+  .pagination .pg.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .pagination .pg.disabled{color:var(--ink-4);background:var(--bg-subtle)}
+
+  /* 单元格全文浮层 */
+  .pop-backdrop{position:absolute;inset:0;z-index:40;background:rgba(15,19,27,.32);display:none}
+  .pop-backdrop.on{display:block}
+  .cell-pop{
+    position:absolute;z-index:41;left:50%;top:50%;transform:translate(-50%,-50%);
+    width:min(680px,calc(100% - 32px));max-height:calc(100% - 48px);
+    background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh-3);
+    display:none;flex-direction:column;overflow:hidden;
+  }
+  .cell-pop.on{display:flex;animation:popIn var(--t-med) var(--ease)}
+  @keyframes popIn{from{opacity:0;transform:translate(-50%,-48%)}to{opacity:1;transform:translate(-50%,-50%)}}
+  .pop-head{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--line);background:var(--bg-subtle)}
+  .pop-head h3{margin:0;font-size:13px;color:var(--ink-1)}
+  .pop-head .col-name{font-size:12px;color:var(--ink-3)}
+  .pop-head .close{margin-left:auto;border:0;background:transparent;color:var(--ink-3);font-size:18px;line-height:1;width:28px;height:28px;border-radius:var(--r-sm);cursor:pointer}
+  .pop-head .close:hover{background:var(--bg-active);color:var(--ink-1)}
+  .pop-body{flex:1 1 auto;min-height:0;overflow:auto;padding:10px 12px;background:var(--code-bg)}
+  .pop-body pre{font-family:var(--font-mono);font-size:12px;line-height:1.65;color:var(--code-ink);white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;margin:0}
+  .pop-foot{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:9px 14px;border-top:1px solid var(--line);background:#fff}
+  .pop-foot .hint{font-size:11px;color:var(--ink-3);flex:1;min-width:0}
+  .pop-foot .ok{color:var(--ok-ink);font-weight:600}
+
+  /* 移动端：意图一致，只换承载（工具栏自动换行、表格仍内部滚动、表头仍吸顶） */
+  .stage[data-width="mobile"] .app-main{padding:0 10px 10px}
+  .stage[data-width="mobile"] .app-top{padding:0 10px}
+  .stage[data-width="mobile"] .page-head{padding:8px 0 7px;gap:6px}
+  .stage[data-width="mobile"] .page-head h1{font-size:16px;line-height:22px}
+  .stage[data-width="mobile"] .page-head .actions{gap:4px}
+  .stage[data-width="mobile"] .btn{height:26px;padding:0 7px;font-size:11px}
+  .stage[data-width="mobile"] .toolbar{gap:4px}
+  .stage[data-width="mobile"] .toolbar .meta{width:100%}
+  .stage[data-width="mobile"] .sort-bar{display:none}
+  .stage[data-width="mobile"] .pagination{padding-top:6px}
+
+  /* 落地说明表 */
+  .map-table{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}
+  .map-table th,.map-table td{padding:7px 9px;border:1px solid var(--line-soft);text-align:left;vertical-align:top}
+  .map-table th{background:var(--bg-subtle);color:var(--ink-2);font-weight:600;white-space:nowrap}
+  .decide{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:8px}
+  .decide .dbox{border:1px solid var(--line);border-radius:var(--r-sm);padding:9px 11px;background:var(--bg-subtle)}
+  .decide .dbox b{display:block;font-size:12px;color:var(--ink-1);margin-bottom:2px}
+  .decide .dbox span{font-size:12px;color:var(--ink-3);line-height:1.65}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="banner">
+    <strong>确认稿 · 报表数据表：长文本折行 / 表头常驻 / 单元格全文</strong>
+    本页仅为可交互确认稿，<b>尚未改动生产代码</b>。请直接在下方模拟报表里：<b>横向拖动表格底部滚动条</b>、<b>纵向滚到很下面</b>、<b>点被截断的 JSON/长文本单元格</b>、<b>点表头图钉把任意列固定到当前列（如 B → 固定 A、B）</b>、切换「紧凑 / 完整」与设备宽度，确认交互后再实施。
+  </div>
+
+  <div class="card">
+    <h1>问题根因与改造方向</h1>
+    <div class="cols2">
+      <div>
+        <h3>现在的现象（代码层已定位）</h3>
+        <ul class="small">
+          <li><b>长文本自由折行</b>：报表 <code>td</code> 无行高上限，自动表格布局把长 JSON / 长文本列压窄后逐词换行，单行可变成几十行高（截图里一列 JSON 竖直排满整屏），表格内容高度暴涨。</li>
+          <li><b>高度写死、页面被撑出滚动</b>：<code>.table-wrap</code> 用 <code>max-height: calc(100vh - 130px)</code> 硬编码预留 130px，但实际页头 + 页签 + 工具行 + 排序条远高于 130px → 容器底部超出视口，页面出现纵向滚动。</li>
+          <li><b>滚动后吸顶表头被页头盖住</b>：滚到表格底部找横向滚动条时，表格容器顶部滑到粘性 <code>.page-head</code> 下方；<code>th</code> 的 <code>z-index: 10</code> 低于页头 <code>z-index: 30</code>，且它只相对 <code>.table-wrap</code> 吸顶 → 表头被页头直接遮住/滚出视野。</li>
+          <li><b>第二行快筛不吸顶</b>：列名行是 <code>th</code> 有 sticky，下面的快筛行是 <code>td</code> 没有 sticky，纵向一滚筛选框就消失；报表表头也没有包 <code>&lt;thead&gt;</code>。</li>
+        </ul>
+      </div>
+      <div>
+        <h3>建议的新交互（本页可点）</h3>
+        <ul class="small">
+          <li><span class="tag">1</span><b>表格占满视口剩余高度</b>：报表数据工作区锁定为视口高度 <code>100dvh</code> 的纵向 flex（页头/页签/工具行/排序条不伸缩，<code>.table-wrap</code> 用 <code>flex:1; min-height:0</code> 吃掉剩余高度并内部滚动）→ 横向滚动条永远停在视口内可见位置，不必先滚到底。<b>浏览器改尺寸时宽高实时跟随视口</b>（纯 CSS flex 重算，不靠 JS 监听 resize）：高度随窗口高度伸缩，页头/工具栏换行占高增加时表格区自动让出空间；宽度跟随容器，表格列保底可读宽度，变窄时出横向滚动而不是把文字压成竖排；窗口极矮时保底高度并允许页面滚动，避免压扁。</li>
+          <li><span class="tag">2</span><b>双层表头常驻</b>：列名行 + 快筛行放进 <code>&lt;thead&gt;</code>，两行一起吸顶（top:0 / top:38px），不透明底；表头不再被任何页头遮挡。</li>
+          <li><span class="tag">3</span><b>紧凑模式（默认）</b>：单元格最多显示 2 行、超出省略，列设最小/最大宽度，行高稳定可扫读；工具行可切「完整」查看全部折行（仍固定表格高度与表头）。</li>
+          <li><span class="tag">4</span><b>点开看全文</b>：点击被截断的单元格弹出「全文浮层」——完整内容、JSON 自动格式化、一键复制原文；不跳页、不改数据。</li>
+          <li><span class="tag">5</span><b>任意前缀列冻结（可改可取消）</b>：点 B 列表头图钉「固定到当前列」→ A、B 两列一起左吸；点 C 图钉扩到 A、B、C，点 A 缩到 A，点当前边界列或工具栏「取消固定」清除；表头、快筛行、数据格同步 sticky + 动态 left 偏移 + 右侧分隔阴影。状态写入 GET 参数 <code>freeze=N</code>（前 N 个显示列）与后续视觉配置 JSON <code>"freeze_cols": N</code>。</li>
+        </ul>
+      </div>
+    </div>
+    <p class="small" style="margin-top:8px">兼容性：筛选 / 排序 / 换页 / 字段设置 / 导出 / 复制协议一律不变；改的是报表数据表格的显示与滚动容器布局。</p>
+  </div>
+
+  <div class="devbar">
+    <span>演示宽度：</span>
+    <button type="button" class="devbtn" data-width="fluid" aria-pressed="true">随浏览器（默认）</button>
+    <button type="button" class="devbtn" data-width="1440" aria-pressed="false">1440</button>
+    <button type="button" class="devbtn" data-width="900" aria-pressed="false">900</button>
+    <button type="button" class="devbtn" data-width="mobile" aria-pressed="false">移动端 390</button>
+    <span class="sp"></span>
+    <span>演示高度：</span>
+    <button type="button" class="devbtn" data-h="auto" aria-pressed="true">随浏览器（默认）</button>
+    <button type="button" class="devbtn" data-h="420" aria-pressed="false">压矮 420</button>
+    <button type="button" class="devbtn" data-h="780" aria-pressed="false">拉高 780</button>
+    <button type="button" class="devbtn" id="fullBtn" aria-pressed="false" onclick="toggleFullscreen()">全屏贴合视口</button>
+  </div>
+  <div class="sizebar" id="sizebar">
+    <span><span class="live-dot"></span>实时尺寸（随浏览器缩放/改窗口自动更新）</span>
+    <span>浏览器视口：<b id="roViewport">-</b></span>
+    <span>演示框：<b id="roApp">-</b></span>
+    <span>表格可视区：<b id="roTable">-</b></span>
+    <span>表格内容：<b id="roScroll">-</b></span>
+    <span>工作区溢出：<b id="roOverflow">-</b></span>
+    <span>双层表头：<b id="roSticky">-</b></span>
+    <span style="color:var(--ink-4)">可直接拖拽演示框右下角改高宽</span>
+  </div>
+
+  <div class="stage-wrap" id="stageWrap">
+    <div class="stage" id="stage" data-width="fluid">
+      <div class="app" id="app">
+        <div class="app-top"><span class="dot"></span>报表中心<span> / 竞价列表 V2（20260602）</span></div>
+        <div class="app-main">
+          <div class="page-head">
+            <div class="head-l">
+              <div class="crumb">报表中心</div>
+              <h1>竞价列表 V2（20260602）</h1>
+              <div class="sub">连接池：域值白只读-online</div>
+            </div>
+            <div class="actions">
+              <span class="badge-ok">缓存快照（10516s 前 · 已启用缓存 · 缓存 6 小时）</span>
+              <button type="button" class="btn btn-secondary" onclick="demoMsg('确认稿：质量检测不在本次范围')">质量检测</button>
+              <button type="button" class="btn btn-secondary" onclick="demoMsg('确认稿：编辑入口不在本次范围')">编辑</button>
+              <button type="button" class="btn btn-secondary" onclick="demoMsg('确认稿：导出面板不在本次范围')">导出</button>
+              <button type="button" class="btn btn-primary" onclick="demoMsg('确认稿：刷新数据行为不变')">刷新数据</button>
+            </div>
+          </div>
+
+          <div class="tabs" role="tablist">
+            <button type="button" class="tab active" role="tab">数据</button>
+            <button type="button" class="tab" role="tab" onclick="demoMsg('确认稿：仅演示「数据」页签')">规则</button>
+            <button type="button" class="tab" role="tab" onclick="demoMsg('确认稿：仅演示「数据」页签')">接口</button>
+            <button type="button" class="tab" role="tab" onclick="demoMsg('确认稿：仅演示「数据」页签')">调试</button>
+            <button type="button" class="tab" role="tab" onclick="demoMsg('确认稿：仅演示「数据」页签')">备注</button>
+          </div>
+
+          <div class="toolbar">
+            <span class="meta">共 128 行，8 页</span>
+            <span class="grow"></span>
+            <div class="seg" role="group" aria-label="单元格显示模式">
+              <button type="button" id="modeCompact" aria-pressed="true" onclick="setMode('compact')">紧凑</button>
+              <button type="button" id="modeFull" aria-pressed="false" onclick="setMode('full')">完整</button>
+            </div>
+            <span class="freeze-chip" id="freezeChip">未固定列（点表头图钉固定到当前列）</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="unfreezeBtn" onclick="clearFreeze()" disabled title="取消所有固定列">取消固定</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="demoMsg('确认稿：字段设置 / 排序设置 / 高级筛选沿用现有面板')">字段设置</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="demoMsg('确认稿：排序设置沿用现有面板')">排序设置</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="demoMsg('确认稿：高级筛选沿用现有页签')">高级筛选</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="demoMsg('确认稿：重建缓存行为不变')">⟳ 重建缓存</button>
+          </div>
+
+          <div class="sort-bar">
+            <span>排序:</span>
+            <span class="sort-tag">① 出价 ↑</span>
+            <span class="sort-tag">② 场次ID ↓</span>
+          </div>
+
+          <div class="table-wrap" id="demoWrap" tabindex="0" aria-label="报表数据表（演示）">
+            <table id="demoTable">
+              <thead>
+                <tr class="head-row">
+                  <th data-col="session_id"><span class="th-inner">场次ID <span class="arrows"><span>▲</span><span>▼</span></span></span></th>
+                  <th data-col="bid_time"><span class="th-inner">竞价时间 <span class="arrows"><span>▲</span><span>▼</span></span></span></th>
+                  <th data-col="product"><span class="th-inner">商品名称 <span class="arrows"><span>▲</span><span>▼</span></span></span></th>
+                  <th data-col="price"><span class="th-inner">出价 <span class="arrows"><span class="on">▲</span><span>▼</span></span></span></th>
+                  <th data-col="bidder_id"><span class="th-inner">报名用户ID <span class="arrows"><span>▲</span><span>▼</span></span></span></th>
+                  <th data-col="bidder_name"><span class="th-inner">报名用户名 <span class="arrows"><span>▲</span><span>▼</span></span></span></th>
+                  <th data-col="signup_time"><span class="th-inner">报名时间 <span class="arrows"><span>▲</span><span>▼</span></span></span></th>
+                  <th data-col="detail"><span class="th-inner">竞价明细（JSON） <span class="arrows"><span>▲</span><span>▼</span></span></span></th>
+                  <th data-col="status"><span class="th-inner">状态 <span class="arrows"><span>▲</span><span>▼</span></span></span></th>
+                  <th data-col="remark"><span class="th-inner">备注说明 <span class="arrows"><span>▲</span><span>▼</span></span></span></th>
+                </tr>
+                <tr class="qf-row">
+                  <td data-col="session_id"><div class="filter-row"><select><option>包含</option><option>等于</option><option>不筛选</option></select><input type="text" placeholder="筛选 场次ID"></div></td>
+                  <td data-col="bid_time"><div class="filter-row"><select><option>包含</option><option>大于等于</option><option>不筛选</option></select><input type="text" placeholder="筛选 竞价时间"></div></td>
+                  <td data-col="product"><div class="filter-row"><select><option>包含</option><option>等于</option><option>不筛选</option></select><input type="text" placeholder="筛选 商品名称"></div></td>
+                  <td data-col="price"><div class="filter-row"><select><option>大于等于</option><option>等于</option><option>不筛选</option></select><input type="text" placeholder="筛选 出价"></div></td>
+                  <td data-col="bidder_id"><div class="filter-row"><select><option>包含</option><option>等于</option><option>不筛选</option></select><input type="text" placeholder="筛选 用户ID"></div></td>
+                  <td data-col="bidder_name"><div class="filter-row"><select><option>包含</option><option>等于</option><option>不筛选</option></select><input type="text" placeholder="筛选 用户名"></div></td>
+                  <td data-col="signup_time"><div class="filter-row"><select><option>包含</option><option>不筛选</option></select><input type="text" placeholder="筛选 报名时间"></div></td>
+                  <td data-col="detail"><div class="filter-row"><select><option>包含</option><option>不筛选</option></select><input type="text" placeholder="筛选 竞价明细"></div></td>
+                  <td data-col="status"><div class="filter-row"><select><option>等于</option><option>不筛选</option></select><input type="text" placeholder="筛选 状态"></div></td>
+                  <td data-col="remark"><div class="filter-row"><select><option>包含</option><option>不筛选</option></select><input type="text" placeholder="筛选 备注"></div></td>
+                </tr>
+              </thead>
+              <tbody id="demoBody"></tbody>
+            </table>
+          </div>
+
+          <div class="pagination">
+            <span class="pg disabled">‹</span><span class="pg active">1</span><span class="pg">2</span><span class="pg">3</span><span class="pg">…</span><span class="pg">8</span><span class="pg">›</span>
+            <span style="margin-left:6px">跳转到</span><span class="pg">1</span><span class="pg" style="background:var(--accent);border-color:var(--accent);color:#fff;padding:0 8px">GO</span>
+          </div>
+        </div>
+
+        <div class="app-resizer" id="appResizer" title="拖拽调整演示框宽高" aria-label="拖拽调整演示框宽高"></div>
+
+        <div class="pop-backdrop" id="popBackdrop" onclick="closePop()"></div>
+        <div class="cell-pop" id="cellPop" role="dialog" aria-modal="true" aria-labelledby="popTitle">
+          <div class="pop-head">
+            <h3 id="popTitle">单元格内容</h3>
+            <span class="col-name" id="popCol"></span>
+            <button type="button" class="close" onclick="closePop()" aria-label="关闭">×</button>
+          </div>
+          <div class="pop-body"><pre id="popContent"></pre></div>
+          <div class="pop-foot">
+            <span class="hint" id="popHint">已自动格式化 JSON；复制使用原始单元格文本。</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="copyBtn" onclick="copyPopRaw()">复制原文</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="closePop()">关闭</button>
+          </div>
+        </div>
+      </div>
+      <div class="device-note" id="devNote">默认随浏览器：演示框高度按浏览器可视高度比例（74vh）计算、宽度跟随容器，改窗口高宽时表格区立即伸缩；也可点「全屏贴合视口」或拖拽右下角，观察表格工作区只吃剩余高度、表头与底部横向滚动条始终可见。</div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h2>落地说明（确认后实施）</h2>
+    <table class="map-table">
+      <thead>
+        <tr><th>改动点</th><th>具体做法</th><th>验证</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>表格工作区固定视口</td>
+          <td>报表「数据」页签改为纵向 flex：页头/页签/工具行/排序条不伸缩，<code>.table-wrap</code> 用 <code>flex:1 1 auto; min-height:0</code> 吃掉剩余高度并内部滚动（替代写死的 <code>calc(100vh - 130px)</code>）；工作区高度锁 <code>100dvh</code>（回退 <code>100vh</code>），浏览器改尺寸由 flex 自动重算高宽，无需 JS 监听 resize；窗口极矮时给表格 <code>min-height</code> 保底并允许页面滚动。宽度跟随容器，表格 <code>width:max-content; min-width:100%</code> + 列保底宽度，变窄时横向滚动不竖排。</td>
+          <td>整页高度 ≤ 视口、无页面纵向滚动；表格横向滚动条始终可见；拖动浏览器窗口改宽高 / 缩放到 1280/1440/窄屏/移动端时表格区实时伸缩、矮窗口/移动端复验</td>
+        </tr>
+        <tr>
+          <td>双层表头吸顶</td>
+          <td><code>build_table_header_html</code> 输出包在 <code>&lt;thead&gt;</code> 内；列名行 <code>th</code> sticky top:0，快筛行 <code>.qf-row td</code> sticky top:38px，均用不透明 <code>--bg-subtle</code>；修复现有 <code>thead tr</code> 查询失配。</td>
+          <td>滚到任意位置列名与筛选框都可见；表头不被页头遮挡；排序/快筛协议不变</td>
+        </tr>
+        <tr>
+          <td>单元格紧凑显示</td>
+          <td>单元格内容包一层 <code>.cell-inner</code>，默认 2 行截断省略（数字/短值单行），并约束列最小/最大宽度；工具行增加「紧凑 / 完整」切换（记忆到 localStorage）；完整模式仍固定表头与表格视口。</td>
+          <td>截图同款长 JSON 在紧凑模式下只占 2 行；切完整仍可逐字查看；字段设置/导出/复制不受影响</td>
+        </tr>
+        <tr>
+          <td>单元格全文浮层</td>
+          <td>前端检测被截断单元格（<code>scrollHeight &gt; clientHeight</code>）加标记；点击弹出全文浮层：显示完整原文、能 <code>JSON.parse</code> 的自动美化缩进、一键复制原文；Esc/点遮罩关闭；不改变选中行与表单状态。</td>
+          <td>点截断单元格能看全文并复制；未截断单元格不弹层；换页/重排后仍生效</td>
+        </tr>
+        <tr>
+          <td>任意前缀列冻结</td>
+          <td>表头列名行每个 <code>th</code> 加小图钉按钮：点 B 列「固定到当前列」→ 冻结前缀 A…B（<code>freezeCount = 列索引+1</code>）；点其他列移动边界（B→C 扩为 A,B,C；B→A 缩为 A），点当前边界列或工具栏「取消固定」清为 0。表头两行与数据格统一加 <code>.frozen</code>，按前序冻结列实测宽度累计写入 <code>--freeze-left</code> 实现 <code>position:sticky; left:...; top:...</code>，边界列加右侧分隔与滚动阴影；窗口缩放/字段设置换列后重算偏移。<br><b>配置契约</b>：GET 参数 <code>freeze=N</code>（非负整数，表示前 N 个当前显示列，缺省/0=不固定，越界 clamp 到 <code>0..len(display_columns)</code>，非法忽略）；后续视觉配置 JSON 使用 <code>"freeze_cols": N</code>（与 GET 同义，配置为默认值、GET 覆盖）；<code>cols</code> 隐藏 input、<code>buildReportUrl</code>、换页/排序/筛选/字段设置/导出链接均保留 <code>freeze</code>；字段设置应用时同步携带并重新 clamp。</td>
+          <td>点 B 图钉后横向滚到最右，A、B 两列（含列名、快筛、数据）始终贴左可见且不叠影；改边界/取消生效；F5/换页/筛选/排序后保持；URL 出现 <code>freeze=2</code>，非法值回退 0；PC 与移动端语义一致</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2 style="margin-top:16px">请你确认的 4 个默认值</h2>
+    <div class="decide">
+      <div class="dbox"><b>① 默认显示模式</b><span>默认「紧凑」（最多 2 行，超出省略），工具行可切「完整」。是否接受？</span></div>
+      <div class="dbox"><b>② 快筛行是否常驻</b><span>列名行 + 快筛行双层都吸顶（占约 80px 高度）；若嫌占地方可改成只列名吸顶。</span></div>
+      <div class="dbox"><b>③ 任意列冻结与配置</b><span>默认不固定；点 B 列图钉固定 A、B（前缀），可改边界/取消。GET 用 <code>freeze=N</code>，后续配置 JSON 用 <code>"freeze_cols": N</code>（配置默认、GET 覆盖）。</span></div>
+      <div class="dbox"><b>④ 全文浮层交互</b><span>点击被截断单元格弹出（而非 hover 小气泡）；JSON 自动美化 + 复制原文。</span></div>
+    </div>
+    <p class="small" style="margin-top:10px">确认后按上述方案实施，并同步更新 <code>tests/test_ui_tokens.py</code> / <code>tests/test_render.py</code> 门禁、知识库与架构图；本确认稿与生产实现共用 UI v2 令牌，不引入新设计体系。</p>
+  </div>
+</div>
+
+<script>
+/* ---------------- 演示数据（贴近截图里的 JSON 长单元格） ---------------- */
+function makeDetail(i){
+  var base = 152000 + i * 1000;
+  var arr = [];
+  for (var k = 0; k < 3; k++) {
+    arr.push({
+      "win": 0,
+      "win_time": null,
+      "sign_up_time": "2026-11-23 " + String(9 + ((i + k) % 10)).padStart(2, '0') + ":0" + ((i + k) % 6) + ":34.000000",
+      "bidding_price": base + k * 1000,
+      "sign_up_user_id": String(1230433435314122700 + i * 10 + k),
+      "sign_up_user_name": "****" + ["星", "公司", "商行", "工作室"][(i + k) % 4]
+    });
+  }
+  return JSON.stringify(arr, null, 0).replace(/\},\{/g, "}, {");
+}
+var ROWS = [];
+(function(){
+  for (var i = 0; i < 40; i++) {
+    ROWS.push({
+      session_id: "20260602" + String(1000 + i),
+      bid_time: "2026-06-02 09:" + String(i % 60).padStart(2, '0') + ":00",
+      product: "【示例】测试商品名称第 " + (i + 1) + " 号 · 包含较长的规格描述文字",
+      price: (152000 + i * 1000).toFixed(2),
+      bidder_id: String(1283602803715567600 + i),
+      bidder_name: "****" + ["星", "公司", "商行", "工作室"][i % 4],
+      signup_time: "2026-11-23 09:00:34.000000",
+      detail: makeDetail(i),
+      status: i % 3 === 0 ? "已成交" : "未成交",
+      remark: "客户特别说明：该笔报名需要核对保证金到账情况，并确认参拍主体资质；如有疑问请联系运营对接人（第 " + (i + 1) + " 条记录）。"
+    });
+  }
+})();
+var COLS = [
+  {key:"session_id", num:false, short:true, label:"场次ID"},
+  {key:"bid_time", num:false, short:true, label:"竞价时间"},
+  {key:"product", num:false, short:false, label:"商品名称"},
+  {key:"price", num:true, short:true, label:"出价"},
+  {key:"bidder_id", num:false, short:true, label:"报名用户ID"},
+  {key:"bidder_name", num:false, short:true, label:"报名用户名"},
+  {key:"signup_time", num:false, short:true, label:"报名时间"},
+  {key:"detail", num:false, short:false, label:"竞价明细（JSON）"},
+  {key:"status", num:false, short:true, label:"状态"},
+  {key:"remark", num:false, short:false, label:"备注说明"}
+];
+var COL_LABEL = {};
+COLS.forEach(function(c){ COL_LABEL[c.key] = c.label; });
+
+function esc(s){
+  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function renderRows(){
+  var body = document.getElementById('demoBody');
+  var html = '';
+  ROWS.forEach(function(row, ri){
+    html += '<tr>';
+    COLS.forEach(function(c){
+      var cls = (c.num ? 'num' : '') + (c.short ? ' nowrap' : '');
+      html += '<td class="' + cls.trim() + '"' +
+              ' data-col="' + c.key + '" data-row="' + ri + '">' +
+              '<div class="cell-inner' + (c.short ? ' short' : '') + '">' + esc(row[c.key]) + '</div></td>';
+    });
+    html += '</tr>';
+  });
+  body.innerHTML = html;
+}
+
+/* ---------------- 截断检测 + 点击全文 ---------------- */
+var currentPop = null;
+function refreshTruncated(){
+  var isFull = document.getElementById('app').classList.contains('full-mode');
+  var tds = document.querySelectorAll('#demoBody td');
+  Array.prototype.forEach.call(tds, function(td){
+    td.classList.remove('truncated');
+    td.removeAttribute('aria-label');
+    if (isFull) return;
+    var inner = td.querySelector('.cell-inner');
+    if (!inner) return;
+    if (inner.scrollHeight > inner.clientHeight + 1 || inner.scrollWidth > inner.clientWidth + 1){
+      td.classList.add('truncated');
+      td.setAttribute('tabindex', '0');
+      td.setAttribute('title', '点击查看完整内容');
+    } else {
+      td.removeAttribute('tabindex');
+      td.removeAttribute('title');
+    }
+  });
+}
+function openCell(td){
+  var key = td.getAttribute('data-col');
+  var ri = parseInt(td.getAttribute('data-row'), 10);
+  var raw = String(ROWS[ri][key] == null ? '' : ROWS[ri][key]);
+  var pretty = raw, isJson = false;
+  var trimmed = raw.trim();
+  if ((trimmed.charAt(0) === '{' && trimmed.charAt(trimmed.length - 1) === '}') ||
+      (trimmed.charAt(0) === '[' && trimmed.charAt(trimmed.length - 1) === ']')){
+    try { pretty = JSON.stringify(JSON.parse(trimmed), null, 2); isJson = true; } catch (e) { pretty = raw; }
+  }
+  currentPop = { raw: raw, label: COL_LABEL[key] || key };
+  document.getElementById('popTitle').textContent = '单元格内容 · ' + (COL_LABEL[key] || key);
+  document.getElementById('popCol').textContent = '第 ' + (ri + 1) + ' 行';
+  document.getElementById('popContent').textContent = pretty;
+  document.getElementById('popHint').textContent = isJson
+    ? '已自动格式化 JSON；复制使用原始单元格文本。'
+    : '完整单元格文本；复制使用原文。';
+  document.getElementById('popHint').classList.remove('ok');
+  document.getElementById('copyBtn').textContent = '复制原文';
+  document.getElementById('cellPop').classList.add('on');
+  document.getElementById('popBackdrop').classList.add('on');
+}
+function closePop(){
+  document.getElementById('cellPop').classList.remove('on');
+  document.getElementById('popBackdrop').classList.remove('on');
+  currentPop = null;
+}
+function copyPopRaw(){
+  if (!currentPop) return;
+  var raw = currentPop.raw;
+  var btn = document.getElementById('copyBtn');
+  var hint = document.getElementById('popHint');
+  function done(ok){
+    btn.textContent = ok ? '已复制' : '复制失败';
+    hint.textContent = ok ? '已复制原始单元格文本。' : '浏览器拒绝写入剪贴板，请手动选中复制。';
+    hint.classList.toggle('ok', ok);
+    setTimeout(function(){
+      btn.textContent = '复制原文';
+      hint.classList.remove('ok');
+      hint.textContent = '已自动格式化 JSON；复制使用原始单元格文本。';
+    }, 1600);
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(raw).then(function(){ done(true); }, function(){ fallbackCopy(raw, done); });
+  } else {
+    fallbackCopy(raw, done);
+  }
+}
+function fallbackCopy(text, done){
+  try {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    var ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    done(!!ok);
+  } catch (e) { done(false); }
+}
+
+/* ---------------- 模式 / 首列固定 / 设备 / 高度 ---------------- */
+function setMode(mode){
+  var app = document.getElementById('app');
+  app.classList.toggle('full-mode', mode === 'full');
+  document.getElementById('modeCompact').setAttribute('aria-pressed', mode === 'compact' ? 'true' : 'false');
+  document.getElementById('modeFull').setAttribute('aria-pressed', mode === 'full' ? 'true' : 'false');
+  refreshTruncated();
+}
+/* ---------------- 任意前缀列冻结（A..N，可改边界/取消；GET freeze=N + 配置 JSON freeze_cols） ---------------- */
+var freezeCount = 0;
+function colOrder(){
+  return COLS.map(function(c){ return c.key; });
+}
+function initPinButtons(){
+  var ths = document.querySelectorAll('#demoTable thead tr.head-row th[data-col]');
+  Array.prototype.forEach.call(ths, function(th){
+    var col = th.getAttribute('data-col');
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'th-pin';
+    btn.setAttribute('data-freeze-col', col);
+    btn.setAttribute('aria-pressed', 'false');
+    btn.title = '固定到当前列';
+    btn.setAttribute('aria-label', '固定到当前列：' + (COL_LABEL[col] || col));
+    btn.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 1.5l4.5 4.5-1.7.4-2.1 2.1.7 3.3-1.1 1.1-2.4-2.4-3.3 3.3-.8-.8 3.3-3.3-2.4-2.4 1.1-1.1 3.3.7 2.1-2.1z"/></svg>';
+    btn.addEventListener('click', function(e){
+      e.preventDefault();
+      e.stopPropagation();
+      onPinClick(col);
+    });
+    th.appendChild(btn);
+  });
+}
+function applyFreeze(){
+  var wrap = document.getElementById('demoWrap');
+  var table = document.getElementById('demoTable');
+  if (!wrap || !table) return;
+  freezeCount = Math.max(0, Math.min(freezeCount, COLS.length));
+  var order = colOrder();
+  var ths = table.querySelectorAll('thead tr.head-row th[data-col]');
+  /* 先清掉旧冻结，再按当前列宽重新计算每列 left 偏移 */
+  Array.prototype.forEach.call(table.querySelectorAll('.frozen,.frozen-edge'), function(el){
+    el.classList.remove('frozen', 'frozen-edge');
+    el.style.removeProperty('--freeze-left');
+  });
+  var offsets = [];
+  var acc = 0;
+  for (var i = 0; i < freezeCount; i++) {
+    offsets.push(acc);
+    if (ths[i]) acc += ths[i].getBoundingClientRect().width;
+  }
+  Array.prototype.forEach.call(
+    table.querySelectorAll('thead th[data-col], thead .qf-row td[data-col], tbody td[data-col]'),
+    function(cell){
+      var col = cell.getAttribute('data-col');
+      var idx = order.indexOf(col);
+      if (idx >= 0 && idx < freezeCount) {
+        cell.classList.add('frozen');
+        cell.style.setProperty('--freeze-left', offsets[idx] + 'px');
+        if (idx === freezeCount - 1) cell.classList.add('frozen-edge');
+      }
+    }
+  );
+  Array.prototype.forEach.call(table.querySelectorAll('thead .th-pin'), function(btn){
+    var idx = order.indexOf(btn.getAttribute('data-freeze-col'));
+    var on = idx >= 0 && idx < freezeCount;
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.title = on
+      ? (idx === freezeCount - 1 ? '已固定到当前列（点击取消固定）' : '已固定；点击改为固定到当前列')
+      : '固定到当前列';
+  });
+  updateFreezeChip();
+}
+function updateFreezeChip(){
+  var chip = document.getElementById('freezeChip');
+  var btn = document.getElementById('unfreezeBtn');
+  if (!chip || !btn) return;
+  if (freezeCount > 0) {
+    var names = COLS.slice(0, freezeCount).map(function(c){ return c.label; });
+    chip.textContent = '已固定前 ' + freezeCount + ' 列：' + names.join('、');
+    chip.classList.add('on');
+    chip.title = '对应 GET 参数 freeze=' + freezeCount + '；后续配置 JSON："freeze_cols": ' + freezeCount;
+    btn.disabled = false;
+    btn.classList.add('active');
+  } else {
+    chip.textContent = '未固定列（点表头图钉固定到当前列）';
+    chip.classList.remove('on');
+    chip.title = 'GET 参数 freeze=0；后续配置 JSON："freeze_cols": 0';
+    btn.disabled = true;
+    btn.classList.remove('active');
+  }
+}
+function onPinClick(col){
+  var idx = colOrder().indexOf(col);
+  if (idx < 0) return;
+  if (freezeCount === idx + 1) {
+    freezeCount = 0;
+  } else {
+    freezeCount = idx + 1;
+  }
+  applyFreeze();
+  document.getElementById('devNote').textContent = freezeCount > 0
+    ? '已固定前 ' + freezeCount + ' 列（' + COLS.slice(0, freezeCount).map(function(c){ return c.label; }).join('、') + '）：横向滚到最右这些列仍在左侧；点其他列图钉可移动边界，点当前边界列或「取消固定」可取消。'
+    : '已取消固定列。点任意列表头图钉即可固定到当前列（该列及其左侧所有列一起固定）。';
+}
+function clearFreeze(){
+  freezeCount = 0;
+  applyFreeze();
+  document.getElementById('devNote').textContent = '已取消固定列。点任意列表头图钉即可固定到当前列。';
+}
+var WIDTH_NOTES = {
+  fluid: '随浏览器（默认）：演示框宽度跟随容器、高度跟随浏览器可视高度（嵌入演示按 74vh 示意；生产工作区用 100dvh）。改窗口宽高时表格可视区实时变化：窗口变矮 → 表格区变矮、仍只在表格内部滚动；窗口变窄 → 列保持可读宽度并出现横向滚动；页头/工具栏换行占高增加时，表格区自动让出空间，表头和底部横向滚动条仍可见。',
+  '1440': '固定宽度 1440：模拟宽屏显示器；表格可视区随容器宽度变化，高度仍随视口变化。',
+  '900': '固定宽度 900：模拟小屏笔记本，工具栏会自动换行；表格区高度仍按视口剩余空间实时计算。',
+  mobile: '移动端 390：交互意图与 PC 一致（表格内部滚动、双层表头吸顶、点单元格看全文）；仅工具栏换行、列宽由横向滚动承载。'
+};
+var widthMode = 'fluid';
+var heightMode = 'auto';
+var fullscreen = false;
+var _manualW = null;
+var _manualH = null;
+
+function currentNote(){
+  var note = WIDTH_NOTES[widthMode] || WIDTH_NOTES.fluid;
+  if (fullscreen) {
+    note = '全屏贴合视口：演示框高度 = 浏览器可视高度 − 外边距，改窗口高度立即看到表格区变高/变矮；改窗口宽度表格区同步变宽/变窄。' + note;
+  } else if (_manualW !== null || _manualH !== null) {
+    note = '已手动拖拽演示框大小；表格工作区仍是「占满剩余高度、内部滚动、双层表头吸顶」。点「随浏览器（默认）」可恢复自动跟随视口。';
+  } else if (heightMode !== 'auto') {
+    note = '固定演示高度 ' + heightMode + 'px（切换高度按钮可直接看表格区变化）。' + note;
+  }
+  return note;
+}
+function layoutAppHeight(){
+  var app = document.getElementById('app');
+  var stageWrap = document.getElementById('stageWrap');
+  var h;
+  /* 每次 layout 都以“当前演示模式”重新计算，宽度/高度按钮与全屏切换即时生效 */
+  if (fullscreen) {
+    /* 全屏演示 ≈ 生产 100dvh：视口多高，工作区就多高（减外边距与说明行） */
+    h = Math.max(320, window.innerHeight - 64);
+  } else if (_manualH !== null) {
+    h = _manualH;
+  } else if (heightMode === 'auto') {
+    /* 嵌入演示按视口高度比例示意；生产用 100dvh + flex 自动重算，不写死 calc(100vh - 130px) */
+    h = Math.round(Math.min(860, Math.max(360, window.innerHeight * 0.74)));
+  } else {
+    h = parseInt(heightMode, 10) || 680;
+  }
+  app.style.height = h + 'px';
+  if (_manualW !== null) {
+    var availW = Math.max(300, stageWrap.clientWidth - (fullscreen ? 24 : 0));
+    app.style.width = Math.min(_manualW, availW) + 'px';
+  } else {
+    app.style.width = '';
+  }
+  updateReadout();
+}
+function updateReadout(){
+  var wrap = document.getElementById('demoWrap');
+  var main = document.querySelector('.app-main');
+  var app = document.getElementById('app');
+  if (!wrap || !main || !app) return;
+  var set = function(id, val){ var el = document.getElementById(id); if (el) el.textContent = val; };
+  set('roViewport', window.innerWidth + ' × ' + window.innerHeight);
+  set('roApp', app.clientWidth + ' × ' + app.clientHeight);
+  set('roTable', wrap.clientWidth + ' × ' + wrap.clientHeight);
+  set('roScroll', wrap.scrollWidth + ' × ' + wrap.scrollHeight);
+  set('roOverflow', Math.max(0, main.scrollHeight - main.clientHeight) + 'px');
+  var th = wrap.querySelector('thead th');
+  var qf = wrap.querySelector('thead .qf-row td');
+  if (th && qf) {
+    var wrapTop = wrap.getBoundingClientRect().top;
+    var thOk = Math.abs(th.getBoundingClientRect().top - wrapTop) <= 3;
+    var qfOk = Math.abs(qf.getBoundingClientRect().top - (wrapTop + 38)) <= 3;
+    set('roSticky', (thOk && qfOk) ? '列名 + 快筛吸顶正常' : (wrap.scrollTop > 0 ? '吸顶异常' : '未滚动'));
+  }
+}
+var _raf = null;
+function onViewportChange(){
+  if (_raf !== null) cancelAnimationFrame(_raf);
+  _raf = requestAnimationFrame(function(){
+    _raf = null;
+    layoutAppHeight();
+    applyFreeze();
+    refreshTruncated();
+    updateReadout();
+  });
+}
+function syncButtons(){
+  document.querySelectorAll('button[data-width]').forEach(function(b){
+    b.setAttribute('aria-pressed', b.getAttribute('data-width') === widthMode ? 'true' : 'false');
+  });
+  document.querySelectorAll('button[data-h]').forEach(function(b){
+    b.setAttribute('aria-pressed', heightMode !== 'manual' && b.getAttribute('data-h') === heightMode ? 'true' : 'false');
+  });
+}
+function applyLayoutNow(){
+  layoutAppHeight();
+  applyFreeze();
+  refreshTruncated();
+  updateReadout();
+}
+function setWidth(w){
+  widthMode = w;
+  _manualW = null;
+  var app = document.getElementById('app');
+  if (app) app.style.width = '';
+  document.getElementById('stage').setAttribute('data-width', w);
+  syncButtons();
+  document.getElementById('devNote').textContent = currentNote();
+  applyLayoutNow();
+}
+function setHeight(h){
+  heightMode = h;
+  _manualH = null;
+  syncButtons();
+  document.getElementById('devNote').textContent = currentNote();
+  applyLayoutNow();
+}
+function toggleFullscreen(){
+  fullscreen = !fullscreen;
+  var stageWrap = document.getElementById('stageWrap');
+  stageWrap.classList.toggle('fullscreen', fullscreen);
+  var btn = document.getElementById('fullBtn');
+  btn.setAttribute('aria-pressed', fullscreen ? 'true' : 'false');
+  btn.textContent = fullscreen ? '退出全屏' : '全屏贴合视口';
+  document.getElementById('devNote').textContent = currentNote();
+  applyLayoutNow();
+}
+
+/* ---------------- 事件绑定 ---------------- */
+renderRows();
+initPinButtons();
+layoutAppHeight();
+applyFreeze();
+refreshTruncated();
+syncButtons();
+
+var demoBody = document.getElementById('demoBody');
+demoBody.addEventListener('click', function(e){
+  var td = e.target.closest ? e.target.closest('td') : null;
+  if (!td) return;
+  if (!td.classList.contains('truncated')) return;
+  if (window.getSelection && String(window.getSelection()) !== '') return;
+  openCell(td);
+});
+demoBody.addEventListener('keydown', function(e){
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  var td = e.target.closest ? e.target.closest('td.truncated') : null;
+  if (!td) return;
+  e.preventDefault();
+  openCell(td);
+});
+document.addEventListener('keydown', function(e){
+  if (e.key !== 'Escape') return;
+  if (document.getElementById('cellPop').classList.contains('on')) {
+    closePop();
+  } else if (fullscreen) {
+    toggleFullscreen();
+  }
+});
+
+var demoWrap = document.getElementById('demoWrap');
+demoWrap.addEventListener('scroll', function(){
+  demoWrap.classList.toggle('x-scrolled', demoWrap.scrollLeft > 0);
+});
+
+document.querySelectorAll('button[data-width]').forEach(function(b){
+  b.addEventListener('click', function(){ setWidth(b.getAttribute('data-width')); });
+});
+document.querySelectorAll('button[data-h]').forEach(function(b){
+  b.addEventListener('click', function(){ setHeight(b.getAttribute('data-h')); });
+});
+window.addEventListener('resize', onViewportChange);
+window.addEventListener('scroll', function(){ /* 仅同步读数，不改变演示框高度 */ if (_raf === null) { _raf = requestAnimationFrame(function(){ _raf = null; updateReadout(); }); } }, {passive: true});
+if (window.ResizeObserver) {
+  try {
+    var _ro = new ResizeObserver(function(){ applyFreeze(); updateReadout(); });
+    _ro.observe(demoWrap);
+    _ro.observe(document.getElementById('app'));
+    _ro.observe(document.querySelector('.app-main'));
+  } catch (e) {}
+}
+
+/* 拖拽右下角手动改演示框高宽，直接观察表格区随可视范围伸缩 */
+(function initResizer(){
+  var app = document.getElementById('app');
+  var grip = document.getElementById('appResizer');
+  var stageWrap = document.getElementById('stageWrap');
+  if (!app || !grip) return;
+  var start = null;
+  grip.addEventListener('pointerdown', function(e){
+    e.preventDefault();
+    if (grip.setPointerCapture) { try { grip.setPointerCapture(e.pointerId); } catch (err) {} }
+    start = { x: e.clientX, y: e.clientY, w: app.offsetWidth, h: app.offsetHeight };
+    _manualW = start.w;
+    _manualH = start.h;
+    heightMode = 'manual';
+    widthMode = 'fluid';
+    document.getElementById('stage').setAttribute('data-width', 'fluid');
+    syncButtons();
+    document.getElementById('devNote').textContent = '拖拽中：演示框宽高实时变化，表格可视区跟着伸缩，表头与横向滚动条仍在表格内部固定。';
+  });
+  grip.addEventListener('pointermove', function(e){
+    if (!start) return;
+    var availW = Math.max(300, stageWrap.clientWidth - (fullscreen ? 24 : 0));
+    var w = Math.max(300, Math.min(start.w + (e.clientX - start.x), availW));
+    var h = Math.max(300, start.h + (e.clientY - start.y));
+    _manualW = w;
+    _manualH = h;
+    app.style.width = w + 'px';
+    app.style.height = h + 'px';
+    updateReadout();
+  });
+  function endDrag(){
+    if (!start) return;
+    start = null;
+    applyFreeze();
+    refreshTruncated();
+    updateReadout();
+    document.getElementById('devNote').textContent = currentNote();
+  }
+  grip.addEventListener('pointerup', endDrag);
+  grip.addEventListener('pointercancel', endDrag);
+})();
+
+function demoMsg(msg){
+  var hint = document.getElementById('devNote');
+  hint.textContent = msg;
+  setTimeout(function(){ hint.textContent = currentNote(); }, 2200);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>确认稿 · 筛选语法帮助弹窗改造</title>
+<style>
+:root{
+  --bg-app:#f4f6f9;--bg-surface:#ffffff;--bg-subtle:#f7f8fa;--bg-sunken:#f1f3f7;--bg-hover:#f5f7fa;
+  --line:#dde0e4;--line-soft:#e8eaee;--line-strong:#c1c4cb;--ink-1:#11151d;--ink-2:#555b68;--ink-3:#6c717c;--ink-4:#9a9ea7;
+  --accent:#5d61e0;--accent-ink:#3e3caa;--accent-soft:#f4f6ff;--accent-line:#d1d9ff;--code-bg:#0f131b;--code-ink:#e2e6ef;
+  --r-xs:4px;--r-sm:6px;--r-md:10px;--r-lg:14px;--r-full:999px;--sh-3:0 4px 8px rgba(17,21,29,.05),0 24px 56px -16px rgba(17,21,29,.26);
+  --fs-11:11px;--fs-12:12px;--fs-13:13px;--fs-14:14px;--sp-2:8px;--sp-3:12px;--sp-4:16px;
+  --font-sans:"Inter","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  --font-mono:ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-sans);font-size:var(--fs-14);line-height:1.6;color:var(--ink-1);background:var(--bg-app)}
+.wrap{display:flex;min-height:100vh}
+.sidebar{width:60px;flex:0 0 60px;background:#10121a;position:fixed;inset:0 auto 0 0;z-index:40;display:flex;flex-direction:column;align-items:center;padding:18px 0;color:#83868f;font-size:10px;gap:12px}
+.sidebar b{color:#fff;font-size:12px}
+.main{margin-left:60px;flex:1;min-width:0;padding:20px 24px}
+.banner{background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:var(--r-md);padding:12px 14px;margin-bottom:16px;color:var(--accent-ink);font-size:var(--fs-13)}
+.banner b{display:block;margin-bottom:4px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border-radius:var(--r-sm);border:1px solid var(--line-strong);background:var(--bg-surface);color:var(--ink-1);font:inherit;font-size:var(--fs-13);cursor:pointer}
+.btn.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn-sm{height:26px;padding:0 9px;font-size:var(--fs-12)}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.card{background:var(--bg-surface);border:1px solid var(--line);border-radius:var(--r-md);padding:16px;margin-bottom:14px}
+.card h2{font-size:var(--fs-14);margin-bottom:8px}
+.card p{font-size:var(--fs-12);color:var(--ink-2);margin-bottom:8px}
+.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0}
+.nf-help-btn,.filter-help-btn{width:24px;height:24px;border-radius:var(--r-full);border:1px solid var(--line-strong);background:var(--bg-surface);color:var(--ink-3);font-size:var(--fs-12);font-weight:600;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.nf-help-btn:hover,.filter-help-btn:hover{background:var(--bg-hover);color:var(--ink-1)}
+/* 现状：右对齐绝对定位 */
+.filter-help{position:relative;display:inline-block}
+.filter-help-popup{position:absolute;top:calc(100% + 6px);right:0;z-index:60;width:340px;padding:var(--sp-3);background:var(--bg-surface);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--sh-3);font-size:var(--fs-12);line-height:18px;color:var(--ink-2);display:none;text-align:left}
+.filter-help-popup.on{display:block}
+.filter-help-popup table{font-size:var(--fs-12);border-collapse:collapse;width:100%}
+.filter-help-popup th,.filter-help-popup td{padding:3px 4px;border-bottom:1px dashed var(--line-soft);vertical-align:top;text-align:left}
+/* 改造后：复用规则页卡 nf-help 三层组件 */
+.nf-help-backdrop{display:none;position:fixed;inset:0;z-index:88;background:rgba(17,21,29,.45)}
+.nf-help-backdrop.on{display:block}
+.nf-help-pop{display:none;position:fixed;z-index:86;width:320px;max-height:min(60vh,420px);flex-direction:column;background:var(--bg-surface);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--sh-3);overflow:hidden;font-size:var(--fs-12);line-height:18px;color:var(--ink-2);text-align:left}
+.nf-help-pop.on{display:flex}
+.nf-help-head{display:flex;align-items:center;gap:var(--sp-2);padding:8px 12px;border-bottom:1px solid var(--line-soft)}
+.nf-help-head b{flex:1;font-size:var(--fs-12);color:var(--ink-1)}
+.nf-help-x{width:24px;height:24px;padding:0;flex:0 0 24px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--ink-3);font-size:14px;cursor:pointer}
+.nf-help-x:hover{background:var(--bg-hover);color:var(--ink-1)}
+.nf-help-body{overflow:auto;padding:10px 12px 4px;overscroll-behavior:contain}
+.nf-help-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-top:1px solid var(--line)}
+.nf-help-hint{font-size:var(--fs-11);color:var(--ink-4)}
+.nf-help-link{border:0;background:transparent;color:var(--accent);font-size:var(--fs-12);cursor:pointer}
+.nf-help-sec{border-top:1px solid var(--line-soft);padding:8px 0}
+.nf-help-sec summary{cursor:pointer;list-style:none;color:var(--ink-1);font-size:var(--fs-12)}
+.nf-help-sec summary::-webkit-details-marker{display:none}
+.nf-help-sec summary:before{content:"▸";color:var(--ink-4);margin-right:6px}
+.nf-help-sec[open] summary:before{content:"▾"}
+.nf-help-sec p{margin:4px 0 6px;color:var(--ink-3);font-size:var(--fs-11)}
+.nf-help-sec table{width:100%;border-collapse:collapse;font-size:var(--fs-11)}
+.nf-help-sec th,.nf-help-sec td{padding:3px 4px;text-align:left;vertical-align:top;border-bottom:1px dashed var(--line-soft)}
+.nf-help-sec th{color:var(--ink-3);font-weight:500;border-bottom:1px solid var(--line)}
+.side-panel{display:none;position:fixed;top:0;right:0;bottom:0;width:400px;max-width:92vw;z-index:90;background:var(--bg-surface);box-shadow:var(--sh-3);flex-direction:column;border-left:1px solid var(--line)}
+.side-panel.on{display:flex}
+.panel-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line-soft)}
+.panel-head h3{flex:1;font-size:var(--fs-14)}
+.nf-help-search{padding:10px 14px 4px}
+.nf-help-search input{width:100%;height:32px;padding:0 10px;border:1px solid var(--line-strong);border-radius:var(--r-sm);font-size:var(--fs-13)}
+.nf-help-panel .nf-help-body{flex:1;min-height:0;padding:6px 14px 14px}
+.nf-help-sheet{display:none;position:fixed;left:0;right:0;bottom:0;z-index:89;flex-direction:column;max-height:85vh;background:var(--bg-surface);border-radius:var(--r-lg) var(--r-lg) 0 0;box-shadow:0 -16px 48px rgba(17,21,29,.24)}
+.nf-help-sheet.on{display:flex}
+.nf-help-grip{width:36px;height:4px;border-radius:var(--r-full);background:var(--line);margin:8px auto 0}
+.nf-help-sheet .nf-help-body{flex:1;min-height:0;overflow:auto;padding:8px 14px}
+.map-table{width:100%;border-collapse:collapse;font-size:var(--fs-12);margin-top:6px}
+.map-table th,.map-table td{padding:7px 9px;border:1px solid var(--line-soft);text-align:left;vertical-align:top}
+.map-table th{background:var(--bg-subtle);white-space:nowrap}
+code{font-family:var(--font-mono);background:var(--bg-sunken);padding:1px 5px;border-radius:var(--r-xs);font-size:var(--fs-11)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <aside class="sidebar"><b>SR</b><span>分析</span><span>管理</span></aside>
+  <main class="main">
+    <div class="banner">
+      <b>确认稿 · 报表筛选语法帮助弹窗（? 按钮）</b>
+      现状问题：<code>filter_help.py</code> 的 <code>.filter-help-popup</code> 以 <code>right:0; position:absolute</code> 挂在左侧「?」按钮上，向左展开被侧栏遮住/越出视口；内容 1200+px 高、无滚动容器与关闭层。
+      本稿统一复用「规则」页卡 <code>nf-help</code> 三层结构（L1 视口锚定浮层 / L2 右侧完整语法抽屉 / 移动端底部抽屉），请直接点「?」体验。
+    </div>
+
+    <div class="row">
+      <button type="button" class="btn active" id="modeOld" onclick="setMode('old')">现状对比</button>
+      <button type="button" class="btn" id="modeNew" onclick="setMode('new')">改造后（推荐）</button>
+      <button type="button" class="btn" onclick="setMobile()">切换移动端宽度</button>
+    </div>
+
+    <div class="card">
+      <h2>报表数据工具行（模拟）</h2>
+      <p>「?」入口位置保持原样（筛选 / 清除筛选 / ?），仅替换弹出的帮助承载方式；审计页同函数一处修改同步生效。</p>
+      <div class="toolbar" id="toolbar">
+        <button type="button" class="btn btn-primary btn-sm">筛选</button>
+        <button type="button" class="btn btn-sm">清除筛选</button>
+        <span class="filter-help" id="oldHelp">
+          <button type="button" class="filter-help-btn" onclick="toggleOld(this)">?</button>
+          <div class="filter-help-popup" id="oldPop"></div>
+        </span>
+        <span id="newHelp" style="display:none">
+          <button type="button" class="nf-help-btn" id="newHelpBtn" onclick="openHelp(this)" aria-expanded="false" title="筛选语法说明">?</button>
+        </span>
+        <span style="margin-left:auto;color:var(--ink-4);font-size:var(--fs-12)">共 9 行，1 页</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>落地对照表</h2>
+      <table class="map-table">
+        <tr><th>项</th><th>现状</th><th>改造后（复用单一来源）</th></tr>
+        <tr><td>承载层</td><td><code>.filter-help-popup</code> 绝对定位 <code>right:0</code></td><td><code>.nf-help-pop</code>（fixed + 视口边界钳制）/ <code>.nf-help-sheet</code> + <code>.nf-help-backdrop</code>（移动端）</td></tr>
+        <tr><td>二级右侧模块</td><td>无</td><td><code>.side-panel.nf-help-panel</code>：搜索 + 全量折叠分区，点「查看完整语法 →」打开</td></tr>
+        <tr><td>内容结构</td><td>5 个全量表格堆成 1200+px，无滚动</td><td>头部标题/关闭 + 可滚主体（折叠分区、单一内容源克隆）+ 底部入口</td></tr>
+        <tr><td>关闭语义</td><td>点「知道了」或外部</td><td>✕ / 遮罩 / Esc / 再次点「?」，焦点回到入口，PC↔移动端一致</td></tr>
+        <tr><td>改动范围</td><td>—</td><td><code>filter_help.py::render_filter_help</code> + <code>ui_assets.py</code> 少量适配；规则页卡 <code>nf-help</code> 不动</td></tr>
+      </table>
+    </div>
+  </main>
+</div>
+
+<div class="nf-help-backdrop" id="nfBackdrop" onclick="closeAll(true)"></div>
+<div class="nf-help-pop" id="nfPop" role="dialog" aria-label="筛选语法说明">
+  <div class="nf-help-head"><b>筛选语法说明</b><button type="button" class="nf-help-x" aria-label="关闭帮助" onclick="closeAll(true)">✕</button></div>
+  <div class="nf-help-body" id="nfPopBody"></div>
+  <div class="nf-help-foot"><span class="nf-help-hint">支持多值、通配符与转义</span><button type="button" class="nf-help-link" onclick="openPanel()">查看完整语法 →</button></div>
+</div>
+<section class="nf-help-sheet" id="nfSheet" role="dialog" aria-modal="true" aria-label="筛选语法说明">
+  <div class="nf-help-grip"></div>
+  <div class="nf-help-head"><b>筛选语法说明</b><button type="button" class="nf-help-x" aria-label="关闭帮助" onclick="closeAll(true)">✕</button></div>
+  <div class="nf-help-body" id="nfSheetBody"></div>
+  <div class="nf-help-foot"><span class="nf-help-hint">已展开全部语法</span><button type="button" class="nf-help-link" onclick="openPanel()">查看完整语法 →</button></div>
+</section>
+<aside class="side-panel nf-help-panel" id="nfPanel" role="dialog" aria-modal="true" aria-label="筛选语法（完整）">
+  <div class="panel-head"><h3>筛选语法（完整）</h3><button type="button" class="nf-help-x" aria-label="关闭帮助" onclick="closeAll(true)">✕</button></div>
+  <div class="nf-help-search"><input type="search" id="nfSearch" placeholder="搜语法或示例" oninput="filterSections(this.value)"></div>
+  <div class="nf-help-body" id="nfPanelBody"></div>
+</aside>
+<div id="helpSrc" hidden></div>
+
+<script>
+const SECTIONS=[
+  {title:'多值匹配（或）',desc:'用英文逗号分隔多个值，命中任一个就会显示。',rows:[['状态是“完成”或“失败”','完成,失败','两种状态都显示'],['只看北京、上海、广州','北京,上海,广州','三个城市都显示'],['名字里带“张”或“李”','张,李','两姓用户都显示']]},
+  {title:'通配符 *',desc:'星号（*）可以代替任意内容，放在前面、中间或后面都可以。',rows:[['姓张的所有用户','张*','张飞、张丽…'],['名称里包含“北京”','*北京*','含北京两个字的数据'],['以“已发货”结尾','*已发货','已发货、已发货并签收…']]},
+  {title:'等于操作符',desc:'操作符选“等于”时仍可使用通配符；不输入通配符则按完整内容匹配。',rows:[['状态恰好是“完成”','完成','只显示状态是“完成”'],['编号恰好以 AB 开头','AB*','AB001、AB2024…']]},
+  {title:'不包含操作符',desc:'排除所有含该内容的行；通配符和多个值同样可用。',rows:[['排除名称里含“测试”的','测试','不含“测试”二字的数据'],['排除以“临时”开头的','临时*','不含“临时”开头的行']]},
+  {title:'特殊字符转义',desc:'数据本身含有 * 、英文逗号或反斜杠时，在前面加反斜杠（\\）表示按普通字符匹配。',rows:[['名称里含有星号','张\\*三','只匹配“张*三”'],['名称里含有英文逗号','A\\,B','只匹配“A,B”']]}
+];
+function secHtml(s,open){
+  let rows=s.rows.map(r=>`<tr><td>${r[0]}</td><td><code>${r[1]}</code></td><td>${r[2]}</td></tr>`).join('');
+  return `<details class="nf-help-sec"${open?' open':''}><summary><b>${s.title}</b></summary><p>${s.desc}</p><table><tr><th>想筛选</th><th>输入</th><th>效果</th></tr>${rows}</table></details>`;
+}
+document.getElementById('helpSrc').innerHTML=SECTIONS.map(s=>secHtml(s,false)).join('');
+document.getElementById('oldPop').innerHTML='<b>筛选语法说明</b>'+SECTIONS.map(s=>secHtml(s,true)).join('');
+
+let mode='new', lastBtn=null;
+function setMode(m){
+  mode=m;
+  document.getElementById('modeOld').classList.toggle('active',m==='old');
+  document.getElementById('modeNew').classList.toggle('active',m==='new');
+  document.getElementById('oldHelp').style.display=m==='old'?'inline-block':'none';
+  document.getElementById('newHelp').style.display=m==='new'?'inline-block':'none';
+  closeAll(false);
+}
+function toggleOld(btn){var p=document.getElementById('oldPop');p.classList.toggle('on');}
+function mobile(){return window.innerWidth<768 || (window.matchMedia&&window.matchMedia('(pointer:coarse)').matches);}
+function placePop(btn){
+  var pop=document.getElementById('nfPop'), r=btn.getBoundingClientRect();
+  var vw=document.documentElement.clientWidth||window.innerWidth, vh=window.innerHeight||document.documentElement.clientHeight;
+  pop.style.left='0px'; pop.style.top='0px';
+  var w=pop.offsetWidth, h=pop.offsetHeight, left=r.right+8;
+  if(left+w>vw-12) left=r.left-w-8;
+  if(left<12) left=Math.max(12,Math.min(vw-w-12, r.left));
+  var top=Math.max(12,Math.min(r.top-8, vh-h-12));
+  pop.style.left=left+'px'; pop.style.top=top+'px';
+}
+function openHelp(btn){
+  closeAll(false);
+  lastBtn=btn; btn.setAttribute('aria-expanded','true');
+  var src=document.getElementById('helpSrc').innerHTML;
+  if(mobile()){
+    document.getElementById('nfSheetBody').innerHTML=src;
+    document.getElementById('nfSheet').classList.add('on');
+    document.getElementById('nfBackdrop').classList.add('on');
+  }else{
+    document.getElementById('nfPopBody').innerHTML=src;
+    document.getElementById('nfPop').classList.add('on');
+    placePop(btn);
+  }
+}
+function openPanel(){
+  closeAll(false);
+  document.getElementById('nfPanelBody').innerHTML=document.getElementById('helpSrc').innerHTML;
+  document.getElementById('nfSearch').value='';
+  document.getElementById('nfPanel').classList.add('on');
+  document.getElementById('nfBackdrop').classList.add('on');
+}
+function closeAll(returnFocus){
+  document.getElementById('nfPop').classList.remove('on');
+  document.getElementById('nfSheet').classList.remove('on');
+  document.getElementById('nfPanel').classList.remove('on');
+  document.getElementById('nfBackdrop').classList.remove('on');
+  if(lastBtn){lastBtn.setAttribute('aria-expanded','false'); if(returnFocus)try{lastBtn.focus();}catch(e){}}
+}
+function filterSections(q){
+  q=(q||'').trim().toLowerCase();
+  document.querySelectorAll('#nfPanelBody .nf-help-sec').forEach(function(d){
+    d.style.display=!q||d.textContent.toLowerCase().includes(q)?'':'none';
+  });
+}
+document.addEventListener('keydown',function(e){if(e.key==='Escape')closeAll(true);});
+window.addEventListener('resize',function(){if(document.getElementById('nfPop').classList.contains('on')&&lastBtn)placePop(lastBtn);});
+setMode('new');
+</script>
+</body>
+</html>

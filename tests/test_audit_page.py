@@ -136,9 +136,10 @@ class TestAuditPageRender(_AuditConnTestCase):
         code, body, _ = audit_page.handle_audit_request("GET", "")
         self.assertEqual(code, 200)
         self.assertIn("filter-help-btn", body)
-        self.assertIn("filter-help-popup", body)
-        self.assertIn("display:none", body)
-        self.assertIn("toggleFilterHelp", body)
+        self.assertIn('class="nf-help-pop" id="fh-pop"', body)
+        self.assertIn('class="side-panel nf-help-panel" id="fh-panel"', body)
+        self.assertIn("filterSyntaxHelpOpen", body)
+        self.assertNotIn("filter-help-popup", body)
 
     def test_render_keyword_placeholder_hint(self):
         """关键字输入框 placeholder 带统一语法提示（引用单一来源常量）"""

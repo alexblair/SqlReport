@@ -223,7 +223,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
       <div class="kpi"><b>22</b><span>共用构件（矩阵行）</span></div>
       <div class="kpi"><b>11</b><span>数据表</span></div>
       <div class="kpi"><b>3</b><span>缓存层（L1 进程 / L2 Redis / L3 MySQL）</span></div>
-      <div class="kpi"><b>~30.0k</b><span>Python 行（业务模块合计）</span></div>
+      <div class="kpi"><b>~33.4k</b><span>Python 行（业务模块合计）</span></div>
     </div>
   </div>
 
@@ -317,7 +317,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
           <div class="box"><b>config_pages/*</b><small>pools/proxies/users/reports/api_endpoints/scheduler/categories/branding</small></div>
           <div class="box"><b>render_audit_page:4128</b><small>审计</small></div>
           <div class="box svc"><b>render.py 共享组件库</b><small>6129 行 · 22 个跨页构件</small></div>
-          <div class="box css"><b>ui_assets.py</b><small>2271 行 · _COMMON_CSS + 24 个 JS</small></div>
+          <div class="box css"><b>ui_assets.py</b><small>2360 行 · _COMMON_CSS + 24 个 JS</small></div>
         </div>
       </div>
       <div class="arrowdown">▼</div>
@@ -348,7 +348,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
           <div class="box data"><b>业务 MySQL</b><small>经 connection_pools 取连接 · 只读/可写由 allow_write 决定</small></div>
           <div class="box data"><b>Redis</b><small>报表结果快照 · 版本键 · 分布式锁 · 保活</small></div>
           <div class="box data"><b>静态缓存目录</b><small>{permissions_root}/api/*.json · 版本化写入</small></div>
-          <div class="box data"><b>static/vendor/</b><small>mermaid@11.16.1 + 46 个 self@&lt;hash8&gt; 资产目录</small></div>
+          <div class="box data"><b>static/vendor/</b><small>mermaid@11.16.1 + 49 个 self@&lt;hash8&gt; 资产目录</small></div>
         </div>
       </div>
     </div>
@@ -1493,11 +1493,11 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
         <tbody>
           <tr><td><code>server.py</code></td><td>1160</td><td>auth · config · report · export · api_handler · api_probe · audit_page · render</td><td>入口</td><td>HTTP 接入 / 路由 / 登录页 / 探针 / 审计钩子</td></tr>
           <tr><td><code>api_probe.py</code></td><td>382</td><td>config_db · json</td><td>server</td><td>免登录独立探针页：自包含 HTML + 启用接口清单注入 + 浏览器端串行探测</td></tr>
-          <tr><td><code>render.py</code></td><td>6270</td><td>ui_assets · app_config · config_db（只读徽标）· filter_help</td><td>report · config · config_pages/* · export · audit_page · quality_page · server</td><td>共享组件库 + 设计系统</td></tr>
-          <tr><td><code>ui_assets.py</code></td><td>2271</td><td>无</td><td>render</td><td>CSS 令牌 + 交互 JS 常量</td></tr>
-          <tr><td><code>filter_help.py</code></td><td>748</td><td>html</td><td>render</td><td>筛选/嵌套「值怎么写」帮助文案单一来源 + 帮助交互 JS</td></tr>
+          <tr><td><code>render.py</code></td><td>6384</td><td>ui_assets · app_config · config_db（只读徽标）· filter_help</td><td>report · config · config_pages/* · export · audit_page · quality_page · server</td><td>共享组件库 + 设计系统</td></tr>
+          <tr><td><code>ui_assets.py</code></td><td>2360</td><td>无</td><td>render</td><td>CSS 令牌 + 交互 JS 常量</td></tr>
+          <tr><td><code>filter_help.py</code></td><td>862</td><td>html</td><td>render</td><td>筛选/嵌套「值怎么写」帮助文案单一来源 + 帮助交互 JS</td></tr>
           <tr><td><code>markdown_render.py</code></td><td>429</td><td>html · markdown · re</td><td>config · config_pages/reports · render · report</td><td>备注/描述 Markdown 渲染与净化</td></tr>
-          <tr><td><code>report.py</code></td><td>3289</td><td>render · query_executor · result_transform · redis_cache · static_cache · config_db</td><td>server · export · api_handler · scheduler</td><td>报表查询与页面装配（含规则预设异步写接口）</td></tr>
+          <tr><td><code>report.py</code></td><td>3587</td><td>render · query_executor · result_transform · redis_cache · static_cache · config_db</td><td>server · export · api_handler · scheduler</td><td>报表查询与页面装配（含规则预设异步写接口）</td></tr>
           <tr><td><code>config.py</code></td><td>1068</td><td>config_pages/* · render · config_db · scheduler · redis_cache</td><td>server</td><td>配置域路由与概览页</td></tr>
           <tr><td><code>config_pages/*</code></td><td>~2900</td><td>render · config · config_db · auth · mysql_proxy</td><td>config</td><td>8 个页面装配薄层</td></tr>
           <tr><td><code>mysql_proxy.py</code></td><td>505</td><td>socket · base64 · hashlib · struct · ipaddress</td><td>query_executor · config_db · config_pages/pools · config_pages/proxies</td><td>HTTP / SOCKS5 代理隧道与代理检测</td></tr>
@@ -1956,7 +1956,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 ]
 },
 "filter_help": {
-"lines": 748,
+"lines": 862,
 "imports": [
 "html"
 ],
@@ -2107,7 +2107,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 ]
 },
 "render": {
-"lines": 6270,
+"lines": 6384,
 "imports": [
 "app_config",
 "branding",
@@ -2145,7 +2145,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 ]
 },
 "report": {
-"lines": 3289,
+"lines": 3587,
 "imports": [
 "app_config",
 "config_db",
@@ -2268,7 +2268,7 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 ]
 },
 "ui_assets": {
-"lines": 2271,
+"lines": 2360,
 "imports": [],
 "imported_by": [
 "render"
@@ -2548,10 +2548,13 @@ footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--line);color:v
 "self@b5404df3",
 "self@b69a6705",
 "self@bf325e7b",
+"self@c47f7606",
+"self@c5b9a81f",
 "self@c73d6b73",
 "self@cfbcadee",
 "self@d2e93eae",
 "self@d5d45d7a",
+"self@d6daad67",
 "self@e99bdf99",
 "self@ea25c102",
 "self@ea63d909",

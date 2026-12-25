@@ -147,7 +147,8 @@ report.allow_write 与 sql_contains_write(sql)
 - **嵌套筛选**：URL 参数 `nested_filter`（JSON），`validate_nested_filter` 校验。
 - **全量输出护栏**：`max_rows` 与截断标记在报表页 / 导出 / API 必须行为一致。
 - **审计页关键字**共用同一套匹配语义（`audit_page` / `audit_db`），改语义要全链路对齐测试。
-- **分页/排序/筛选 URL 解析**在 `report.py`（`parse_filters` / `parse_sorts` / `parse_nested_filter` / `parse_result_index` / `parse_result_names`）。
+- **分页/排序/筛选 URL 解析**在 `report.py`（`parse_filters` / `parse_sorts` / `parse_nested_filter` / `parse_result_index` / `parse_result_names` / `parse_freeze`）。
+- **冻结列 `freeze=N`（Web 展示态，不影响导出/API 数据）**：`parse_freeze` 非负整数、越界 clamp 到当前显示列数、非法忽略；规则 JSON 用 `"freeze_cols": N`（`build_current_rules_dict` / `applyRulesJson` / `_report_url_with_rules` 应用预设时映射为 URL `freeze=N`）；`report.py` 各 URL 构造与隐藏域透传，`_handle_refresh_cache` 回跳保留。`build_table_header_html` 的排序链接与 `build_controls_bar_html` 分页/重建缓存/导出均带 `freeze`。
 - 改任一处前先看本卷「transform 实现要点」与「派生态缓存」两节——这些函数上有测试锁定的优化，不可凭直觉重写。
 
 ## 易踩坑

@@ -1055,11 +1055,12 @@ class TestBuildTableBodyHtml(unittest.TestCase):
         self.assertNotIn("30", result)
 
     def test_none_values_in_row(self):
-        """None 值在行中显示为空"""
+        """None 值在行中显示为空（单元格内容包在 .cell-inner 内）"""
         rows = [("Alice", None)]
         result = build_table_body_html(rows, [0, 1])
         self.assertIn("Alice", result)
-        self.assertIn("<td></td>", result)
+        self.assertIn('<div class="cell-inner short"></div>', result)
+        self.assertNotIn(">None<", result)
 
 
 # ===================================================================
@@ -1145,7 +1146,8 @@ class TestBuildControlsBarHtml(unittest.TestCase):
         self.assertIn("initExportClipboard()", report._FOOTER_GLUE)
         # HTML 模式取 text/html，不再解析 JSON
         self.assertIn("text/html", report._FOOTER_GLUE)
-        self.assertNotIn("JSON.parse", report._FOOTER_GLUE)
+        # 单元格 JSON 美化使用 JSON.parse（在 _FOOTER_GLUE 里），故只约束导出剪贴板函数自身
+        self.assertNotIn("JSON.parse", report.EXPORT_CLIPBOARD_JS)
 
     def test_page_size_selector(self):
         """包含页大小选择器"""
@@ -1363,18 +1365,25 @@ class TestBuildFilterActionHtml(unittest.TestCase):
         self.assertIsInstance(clear, str)
 
     def test_contains_filter_and_clear_buttons(self):
-        """包含筛选和清除筛选按钮"""
+        """无筛选时「清除筛选」置灰禁用，有筛选时为可点链接"""
         action, clear = build_filter_action_html(1, 20, [], "", "", [])
         self.assertIn("筛选", action)
-        self.assertIn("清除筛选", action)
+        self.assertIn('id="clearFiltersBtn" disabled aria-disabled="true"', action)
+        self.assertIn('title="当前无筛选条件"', action)
+        self.assertEqual(clear, "")
+        action2, clear2 = build_filter_action_html(
+            1, 20, [("name", "asc")], "cols=name", "", [("name", "contains", "a")])
+        self.assertIn('<a href="/report?id=1&amp;page_size=20&amp;sort=name&dir=asc&amp;cols=name"', action2)
+        self.assertIn("✕ 全部清除", clear2)
 
     def test_contains_filter_help_entry(self):
         """筛选操作区含 ? 帮助入口（默认收起弹窗，单一来源渲染）"""
         action, _ = build_filter_action_html(1, 20, [], "", "", [])
         self.assertIn("filter-help-btn", action)
-        self.assertIn("filter-help-popup", action)
-        self.assertIn("display:none", action)
-        self.assertIn("toggleFilterHelp", action)
+        self.assertIn('class="nf-help-pop" id="fh-pop"', action)
+        self.assertIn('class="side-panel nf-help-panel" id="fh-panel"', action)
+        self.assertIn("filterSyntaxHelpOpen", action)
+        self.assertNotIn("filter-help-popup", action)
 
     def test_clear_html_empty_when_no_filters(self):
         """无筛选时 clear_html 为空"""
@@ -1397,10 +1406,13 @@ class TestBuildFilterActionHtml(unittest.TestCase):
         self.assertIn("18", clear)
 
     def test_sort_params_in_clear_href(self):
-        """清除链接包含排序参数"""
-        action, _ = build_filter_action_html(1, 20, [("name", "asc")], "", "", [])
+        """有筛选时清除链接包含排序参数；无筛选时禁用清除按钮"""
+        action, _ = build_filter_action_html(
+            1, 20, [("name", "asc")], "", "", [("age", "gt", "18")])
         self.assertIn("sort=name", action)
         self.assertIn("dir=asc", action)
+        disabled_action, _ = build_filter_action_html(1, 20, [("name", "asc")], "", "", [])
+        self.assertIn('id="clearFiltersBtn" disabled', disabled_action)
 
 
 # ===================================================================
@@ -2428,14 +2440,19 @@ class TestStickyTableHeaderCss(unittest.TestCase):
         self.assertRegex(m.group(1), r'position:\s*sticky')
 
     def test_table_wrap_scrollable(self):
-        """table-wrap 垂直可滚 + max-height 限高（触发容器内滚动）。"""
+        """table-wrap 可滚动（通用兜底）；报表数据工作区用视口高度 flex 布局接管。"""
         css = _COMMON_CSS
         blocks = "\n".join(m.group(1) for m in re.finditer(r'\.table-wrap\s*\{([^}]*)\}', css))
         self.assertRegex(blocks, r'overflow-y:\s*auto')
-        self.assertRegex(blocks, r'max-height:\s*calc\(100vh\s*-\s*130px\)')
+        # 通用兜底不再硬编码 130px；报表工作区内 table-wrap 放开 max-height
+        self.assertNotRegex(blocks, r'max-height:\s*calc\(100vh\s*-\s*130px\)')
+        self.assertRegex(css, r'body\.report-page\.report-data-active\s+\.container\s*\{[^}]*height\s*:\s*100%')
+        self.assertRegex(css, r'@supports \(height:100dvh\)')
+        self.assertRegex(css, r'\.report-data-workspace\s+\.table-wrap\s*\{[^}]*max-height\s*:\s*none')
+        self.assertRegex(css, r'\.report-data-workspace\s+\.table-wrap\s*\{[^}]*min-height\s*:\s*180px')
 
     def test_table_wrap_rule_combined(self):
-        """table-wrap 单规则内同时具备横向/垂直滚动与限高。"""
+        """table-wrap 单规则内同时具备横向/垂直滚动与限高兜底。"""
         css = _COMMON_CSS
         blocks = [m.group(1) for m in re.finditer(r'\.table-wrap\s*\{([^}]*)\}', css)]
         self.assertTrue(blocks, "未找到 .table-wrap 规则")

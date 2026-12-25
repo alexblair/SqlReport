@@ -318,8 +318,16 @@ class TestMobileMediaQuery(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         css = render._COMMON_CSS
-        m = re.search(r"@media\s*\(max-width:\s*640px\)\s*\{(.*?)\n\}", css, re.S)
-        cls.block = m.group(1) if m else ""
+        blocks = re.findall(r"@media\s*\(max-width:\s*640px\)\s*\{(.*?)\n\}", css, re.S)
+        cls.blocks = blocks
+        # 选包含 .container 的块（页面壳响应式规则），避免被其他 640px 块误匹配
+        cls.block = ""
+        for b in blocks:
+            if ".container" in b:
+                cls.block = b
+                break
+        if not cls.block and blocks:
+            cls.block = blocks[0]
         cls.full_css = css
 
     def test_media_query_exists(self):

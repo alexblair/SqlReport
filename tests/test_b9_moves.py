@@ -25,9 +25,11 @@ class TestAssetsByteIdentical(unittest.TestCase):
         # .pool-proxy-note）新增样式，按现行资产重算。
         # 2026-12-24 字段设置 v3（独立工作区：已显示列卡片带首行数据 + 未显示字段墙）
         # 替换 v2 的 .field-edit-*/.field-dock-* 为 .field-workspace/.field-ws-* 样式。
-        "_COMMON_CSS": ("e1616c1deecf7244", 100752),
+        # 2026-12-25 报表数据表交互（双层吸顶/紧凑截断/全文浮层/前缀冻结/
+        # 视口工作区）新增样式并调整 .table-wrap 兜底限高，按现行资产重算。
+        "_COMMON_CSS": ("5a80065b3a46df84", 106521),
         # 2026-12-24 报表规则预设：applyRulesJson 处理 rules.result 切子表格（+202B）。
-        "_COMMON_JS": ("3c52dd61fa87e02a", 37567),
+        "_COMMON_JS": ("b69f15793d656892", 37805),
         "_MD_CSS": ("c352588586b20dc3", 2492),
         "_SQL_HIGHLIGHT_JS": ("b747870a03686a41", 1343),
         "_SQL_FORMATTER_JS": ("b46730d48db26945", 3116),
@@ -59,7 +61,7 @@ class TestAssetsByteIdentical(unittest.TestCase):
         import render
         self.assertEqual(
             render.content_hash8(render._COMMON_CSS + "\n;;;\n" + render._COMMON_JS),
-            "6219fcf1")
+            "c5b9a81f")
 
     def test_ui_assets_exists_and_render_reexports(self):
         """外移后 render 必须继续导出这些名字（config/report 从 render 导入）。"""

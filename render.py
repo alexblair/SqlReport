@@ -876,7 +876,7 @@ function applyRulesJson() {
     params.forEach(function(_, k) {
       if (k.startsWith('f_') || k.startsWith('op_') || k.startsWith('s_')
           || k === 'sort' || k === 'dir' || k === 'cols' || k === 'page'
-          || k === 'nested_filter') {
+          || k === 'nested_filter' || k === 'freeze') {
         keysToRemove.push(k);
       }
     });
@@ -894,6 +894,11 @@ function applyRulesJson() {
     });
   }
   if (rules.columns) params.set('cols', rules.columns);
+  if (rules.freeze_cols !== undefined && rules.freeze_cols !== null
+      && rules.freeze_cols !== '') {
+    var fz = parseInt(rules.freeze_cols, 10);
+    if (!isNaN(fz) && fz >= 0) params.set('freeze', String(fz));
+  }
   if (rules.nested_filter && typeof rules.nested_filter === 'object'
       && Object.keys(rules.nested_filter).length) {
     params.set('nested_filter', encodeURIComponent(JSON.stringify(rules.nested_filter)));
@@ -1092,7 +1097,7 @@ $favicon_link
 $common_css_assets
 <style>${extra_css}</style>
 </head>
-<body>
+<body$body_class_attr>
 <div class="app">
 $sidebar
 <main class="main">
@@ -1340,7 +1345,8 @@ def render_page_header(title: str = "SqlReport",
                        active_nav: str = "",
                        extra_css: str = "",
                        nav_badges: dict = None,
-                       current_user: str = None) -> str:
+                       current_user: str = None,
+                       body_class: str = "") -> str:
     """
     渲染页面头部（<head> + 侧栏页壳 + container 开头）。
 
@@ -1369,6 +1375,8 @@ def render_page_header(title: str = "SqlReport",
     # 前缀与 favicon 模式正交——default 模式下前缀仍生效，矩阵 M31）
     prefix = _get_branding_prefix()
     full_title = f"{prefix}{title}" if prefix else title
+    body_class_attr = (f' class="{html_mod.escape(body_class)}"'
+                       if body_class else "")
     return _PAGE_HEADER_TEMPLATE.substitute(
         title=full_title.replace("$", "$$"),
         sidebar_bootstrap=_SIDEBAR_BOOTSTRAP_JS,
@@ -1376,6 +1384,7 @@ def render_page_header(title: str = "SqlReport",
         common_css_assets=common_css_assets,
         extra_css=extra_css.replace("$", "$$"),
         sidebar=sidebar_html,
+        body_class_attr=body_class_attr,
     )
 
 
@@ -1613,7 +1622,8 @@ def build_pagination_html(report_id: int, current: int, total_pages: int,
                           result_param: str = '',
                           page_url_base: str = None,
                           nested_filter=None,
-                          always: bool = False) -> str:
+                          always: bool = False,
+                          freeze_param: str = '') -> str:
     """构建分页 HTML，携带多字段排序/筛选/自定义列/多结果参数。
 
     当提供 page_url_base 时，直接以此为基 URL（须已含 &amp; 转义），
@@ -1647,6 +1657,8 @@ def build_pagination_html(report_id: int, current: int, total_pages: int,
             base_url += "&amp;" + cols_param
         if nested_filter:
             base_url += "&amp;" + build_nested_filter_param(nested_filter)
+        if freeze_param:
+            base_url += "&amp;" + freeze_param
 
     parts = []
 
@@ -1956,7 +1968,8 @@ def build_nested_filter_builder_html(all_columns: list[str], nested_filter=None)
 
 def build_current_rules_dict(filters, sorts, display_columns: list[str],
                              all_columns: list[str], nested_filter=None,
-                             result_index: int = None) -> dict:
+                             result_index: int = None,
+                             freeze_cols: int = None) -> dict:
     """构建当前报表规则 JSON 对象（当前规则展示 / 预设保存共用单一结构）。
 
     result_index 仅在多结果集（子表格）报表传入：写入 `result` 键，使规则
@@ -1983,6 +1996,11 @@ def build_current_rules_dict(filters, sorts, display_columns: list[str],
         rules["nested_filter"] = nested_filter
     if result_index is not None:
         rules["result"] = int(result_index)
+    if freeze_cols is not None:
+        try:
+            rules["freeze_cols"] = max(0, int(freeze_cols))
+        except (TypeError, ValueError):
+            pass
     return rules
 
 
@@ -2054,6 +2072,9 @@ def _preset_rules_brief(rules_json: str) -> str:
     nf = rules.get("nested_filter")
     if isinstance(nf, dict) and nf:
         parts.append("嵌套条件")
+    fz = rules.get("freeze_cols")
+    if fz not in (None, "", 0, "0"):
+        parts.append(f"冻结 {fz} 列")
     return " · ".join(parts) if parts else "无自定义规则"
 
 
@@ -2210,7 +2231,8 @@ def build_current_rules_section_html(filters, sorts, display_columns: list[str],
                                       result_names: list = None,
                                       num_results: int = 1,
                                       page_size: int = None,
-                                      page: int = None) -> str:
+                                      page: int = None,
+                                      freeze_cols: int = None) -> str:
     """
     构建「规则」页签内容（R2-D：左右分栏双卡，原型 page-detail）。
     左卡=嵌套条件构建器；右卡=当前报表筛选/排序/字段规则为 JSON 格式，提供
@@ -2226,7 +2248,8 @@ def build_current_rules_section_html(filters, sorts, display_columns: list[str],
                     if (num_results and int(num_results) > 1) else None)
     rules = build_current_rules_dict(
         filters, sorts, display_columns, all_columns,
-        nested_filter=nested_filter, result_index=result_index)
+        nested_filter=nested_filter, result_index=result_index,
+        freeze_cols=freeze_cols)
     rules_json = json.dumps(rules, indent=2, ensure_ascii=False)
     rules_compact = json.dumps(rules, ensure_ascii=False)
 
@@ -2246,6 +2269,8 @@ def build_current_rules_section_html(filters, sorts, display_columns: list[str],
         summary_parts.append(f'排序: {sort_summary}')
     if display_columns and display_columns != all_columns:
         summary_parts.append(f'字段: {", ".join(_escape(c) for c in display_columns)}')
+    if freeze_cols:
+        summary_parts.append(f'冻结列: 前 {int(freeze_cols)} 列')
     if not summary_parts:
         summary_parts.append("无自定义规则（显示全部字段和数据）")
     if result_index is not None:
@@ -2309,7 +2334,8 @@ def build_memo_section_html(memo_raw: str, report_id: int = None) -> str:
 
 def build_result_selector_html(report_id, qs_page_size, result_names,
                                 active_index, sql_override, swi,
-                                filters=None, sorts=None) -> str:
+                                filters=None, sorts=None,
+                                freeze_param='') -> str:
     """构建多结果集切换 segment（R2-D：原型 page-detail 工具行内的结果集分段控件）。
 
     协议不变：容器携带 data-report-id / data-active-index / data-swi /
@@ -2342,6 +2368,7 @@ def build_result_selector_html(report_id, qs_page_size, result_names,
         f'<div class="result-selector" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"'
         f' data-report-id="{report_id}" data-active-index="{active_index}"'
         f' data-swi="{_escape(swi)}" data-page-size="{qs_page_size}"'
+        f' data-freeze-param="{_escape(freeze_param or "")}"'
         f' data-sql-override="{_escape(sql_override or "")}">'
         f'<span>结果视图:</span>'
         f'<div class="segment" aria-label="结果集">{seg_btns}</div>'
@@ -2405,7 +2432,8 @@ def build_cache_badge_html(cache_info, prefer_cache: bool = False,
 
 
 def build_sort_bar_html(report_id, page_size, sorts, filters,
-                         cols_param, result_param, nested_filter=None) -> str:
+                         cols_param, result_param, nested_filter=None,
+                         freeze_param='') -> str:
     """构建排序栏（显示当前排序列及其优先级）HTML。"""
     sorts = sorts or []
     filters = filters or []
@@ -2428,6 +2456,8 @@ def build_sort_bar_html(report_id, page_size, sorts, filters,
                 rm_href += "&amp;" + result_param
             if nested_filter:
                 rm_href += "&amp;" + build_nested_filter_param(nested_filter)
+            if freeze_param:
+                rm_href += "&amp;" + freeze_param
             sort_bar_parts.append(
                 f'<span class="sort-tag">'
                 f'<span class="sort-prio">{prio}</span> {label}'
@@ -2440,7 +2470,8 @@ def build_sort_bar_html(report_id, page_size, sorts, filters,
 
 def build_table_header_html(columns, display_columns, sorts, filters,
                              report_id, page_size, cols_param, result_param,
-                             nested_filter=None, hidden_columns=None) -> str:
+                             nested_filter=None, hidden_columns=None,
+                             freeze_param='') -> str:
     """构建表头 HTML（排序行 + 独立快筛行）。
 
     R2-D（原型 page-detail 数据页签）：第 1 行 <tr> 只放列名与排序双箭头；
@@ -2457,7 +2488,7 @@ def build_table_header_html(columns, display_columns, sorts, filters,
     render_columns = list(display_columns) + [
         c for c in (hidden_columns or []) if c not in display_set
     ]
-    thead_parts = ["<tr>"]
+    thead_parts = ['<thead><tr class="head-row">']
     qf_parts = ['<tr class="qf-row">']
     for col in render_columns:
         is_hidden = col not in display_set
@@ -2489,6 +2520,8 @@ def build_table_header_html(columns, display_columns, sorts, filters,
             asc_href += "&amp;" + result_param
         if nested_filter:
             asc_href += "&amp;" + build_nested_filter_param(nested_filter)
+        if freeze_param:
+            asc_href += "&amp;" + freeze_param
         asc_cls = "sort-arrow active" if current_dir == "asc" else "sort-arrow"
 
         desc_sorts = list(sorts)
@@ -2510,6 +2543,8 @@ def build_table_header_html(columns, display_columns, sorts, filters,
             desc_href += "&amp;" + result_param
         if nested_filter:
             desc_href += "&amp;" + build_nested_filter_param(nested_filter)
+        if freeze_param:
+            desc_href += "&amp;" + freeze_param
         desc_cls = "sort-arrow active" if current_dir == "desc" else "sort-arrow"
 
         priority_badge = ""
@@ -2540,12 +2575,23 @@ def build_table_header_html(columns, display_columns, sorts, filters,
 
         # 批次6#25：data-col 供前端列设置 localStorage 记忆定位列（排序行/快筛行
         # 同步隐藏 + 同索引 td 隐藏；R2-D：快筛移至表头下独立 qf-row）
+        pin_btn = (
+            f'<button type="button" class="th-pin" data-freeze-col="{_escape(col)}" '
+            f'aria-pressed="false" title="固定到当前列" '
+            f'aria-label="固定到当前列：{_escape(col)}">'
+            '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
+            '<path d="M10 1.5l4.5 4.5-1.7.4-2.1 2.1.7 3.3-1.1 1.1-2.4-2.4-3.3 3.3-.8-.8 3.3-3.3-2.4-2.4 1.1-1.1 3.3.7 2.1-2.1z"/>'
+            '</svg></button>'
+        )
         thead_parts.append(f"""<th data-col="{_escape(col)}"{hidden_attr}>
-  <div class="sort-links" style="display:inline-flex;align-items:center;gap:0">
-    <a href="{asc_href}" class="sort-link" title="升序">{_escape(col)}</a>
-    <a href="{asc_href}" class="sort-link" title="升序"><span class="{asc_cls}">▲</span></a>
-    <a href="{desc_href}" class="sort-link" title="降序"><span class="{desc_cls}">▼</span></a>
-    {priority_badge}
+  <div class="th-inner">
+    <div class="sort-links" style="display:inline-flex;align-items:center;gap:0">
+      <a href="{asc_href}" class="sort-link" title="升序">{_escape(col)}</a>
+      <a href="{asc_href}" class="sort-link" title="升序"><span class="{asc_cls}">▲</span></a>
+      <a href="{desc_href}" class="sort-link" title="降序"><span class="{desc_cls}">▼</span></a>
+      {priority_badge}
+    </div>
+    {pin_btn}
   </div>
 </th>""")
         qf_parts.append(f"""<td data-col="{_escape(col)}"{hidden_attr}>
@@ -2560,7 +2606,7 @@ def build_table_header_html(columns, display_columns, sorts, filters,
   </div>
 </td>""")
     thead_parts.append("</tr>")
-    qf_parts.append("</tr>")
+    qf_parts.append("</tr></thead>")
     return "".join(thead_parts) + "".join(qf_parts)
 
 
@@ -2598,20 +2644,34 @@ def build_table_body_html(rows, display_indices, filters=None,
             for pos, i in enumerate(display_indices):
                 col = display_columns[pos] if display_columns is not None and pos < len(display_columns) else None
                 attr = f' data-col="{_escape(col)}"' if col is not None else ''
-                cell_parts.append(f"<td{attr}>{_escape(row[i])}</td>")
+                cell_parts.append(_build_body_cell_html(row[i], attr, ""))
             for pos, i in enumerate(hidden_indices):
                 col = hidden_columns[pos] if pos < len(hidden_columns) else None
                 attr = f' data-col="{_escape(col)}"' if col is not None else ''
-                cell_parts.append(f'<td{attr} class="col-hidden">{_escape(row[i])}</td>')
+                cell_parts.append(_build_body_cell_html(row[i], attr, ' class="col-hidden"'))
             tbody += "<tr>" + "".join(cell_parts) + "</tr>"
     return tbody
+
+
+def _build_body_cell_html(value, attr: str, hidden_attr: str) -> str:
+    """构建单个数据单元格：内容包 .cell-inner，数字/短值单行显示。"""
+    is_num = isinstance(value, (int, float)) and not isinstance(value, bool)
+    text = "" if value is None else str(value)
+    is_short = is_num or (len(text) <= 32 and "\n" not in text and "\r" not in text)
+    if hidden_attr:
+        cls_attr = ' class="col-hidden"'
+    else:
+        cls_attr = ""
+    inner_cls = "cell-inner short" if is_short else "cell-inner"
+    return (f'<td{attr}{cls_attr}>'
+            f'<div class="{inner_cls}">{_escape(text)}</div></td>')
 
 
 def build_controls_bar_html(report_id, page_size, sorts, filters,
                              cols_param, display_columns, active_index,
                              cache_badge, total_rows, total_pages,
                              result_param='', page=1, nested_filter=None,
-                             result_html='') -> str:
+                             result_html='', freeze_param='') -> str:
     """构建数据页工具行（分页行数、页大小、结果集 segment、刷新、设置抽屉、高级筛选、缓存状态）。
 
     ui-redesign T7.4：导出选项迁至统一导出对话框（build_export_modal_html），
@@ -2625,6 +2685,10 @@ def build_controls_bar_html(report_id, page_size, sorts, filters,
     nf_hidden = (f'<input type="hidden" name="nested_filter" value="'
                  f'{_escape(urllib.parse.quote(json.dumps(nested_filter, ensure_ascii=False), safe=""))}">'
                  ) if nested_filter else ""
+    freeze_hidden = ""
+    if freeze_param and freeze_param.startswith("freeze="):
+        freeze_hidden = (f'<input type="hidden" name="freeze" '
+                         f'value="{_escape(freeze_param.split("=", 1)[1])}">')
     return f"""
 <div class="toolbar">
   <span class="meta">共 {total_rows} 行，{total_pages} 页</span>
@@ -2635,6 +2699,7 @@ def build_controls_bar_html(report_id, page_size, sorts, filters,
     {filter_hidden_inputs(filters) if filters else ''}
     {cols_hidden}
     {nf_hidden}
+    {freeze_hidden}
      <label>每页
        <select name="page_size" onchange="navigateTo(this.closest('form').action+'?'+new URLSearchParams(new FormData(this.closest('form'))).toString())">
          {''.join(f'<option value="{s}"{" selected" if page_size == s else ""}>{s}</option>'
@@ -2645,6 +2710,12 @@ def build_controls_bar_html(report_id, page_size, sorts, filters,
   </form>
   {f'<span class="sep"></span>{result_html}' if result_html else ''}
   <div class="grow"></div>
+  <div class="segment table-mode-seg" role="group" aria-label="单元格显示模式">
+    <button type="button" id="modeCompact" aria-pressed="true" onclick="setReportTableMode('compact')">紧凑</button>
+    <button type="button" id="modeFull" aria-pressed="false" onclick="setReportTableMode('full')">完整</button>
+  </div>
+  <span class="freeze-chip" id="freezeChip" title="GET 参数 freeze=0；配置 JSON：&quot;freeze_cols&quot;: 0">未固定列（点表头图钉固定到当前列）</span>
+  <button type="button" class="btn btn-sm btn-secondary" id="unfreezeBtn" onclick="clearFreeze()" disabled title="取消所有固定列">取消固定</button>
   <button type="button" class="btn btn-sm btn-secondary" id="fieldSettingsBtn" onclick="enterFieldEdit()">{_icon("settings")} 字段设置</button>
   <button type="button" class="btn btn-sm btn-secondary" onclick="openPanel('sortSettingsPanel')">{_icon("list")} 排序设置</button>
   <button type="button" class="btn btn-sm btn-secondary" onclick="gotoTab('rules')">高级筛选</button>
@@ -2658,6 +2729,7 @@ def build_controls_bar_html(report_id, page_size, sorts, filters,
     {filter_hidden_inputs(filters) if filters else ''}
     {cols_hidden}
     {nf_hidden}
+    {freeze_hidden}
     {f'<input type="hidden" name="result" value="{active_index}">' if result_param else ''}
     <button type="submit" class="btn btn-sm btn-refresh">⟳ 重建缓存</button>
    </form>
@@ -2923,7 +2995,8 @@ function initExportClipboard() {
 
 def build_export_modal_html(report_id, sorts, filters, cols_param,
                             display_columns, active_index,
-                            result_param='', nested_filter=None) -> str:
+                            result_param='', nested_filter=None,
+                            freeze_param='') -> str:
     """统一导出对话框（GET /export，协议与原内联表单一致）。
 
     选项常显：格式 / 字符集 / 智能去引号 / 压缩包 / 应用自定义字段（T7.4）。
@@ -2935,13 +3008,17 @@ def build_export_modal_html(report_id, sorts, filters, cols_param,
     nf_hidden = (f'<input type="hidden" name="nested_filter" value="'
                  f'{_escape(urllib.parse.quote(json.dumps(nested_filter, ensure_ascii=False), safe=""))}">'
                  ) if nested_filter else ""
+    freeze_hidden = ""
+    if freeze_param and freeze_param.startswith("freeze="):
+        freeze_hidden = (f'<input type="hidden" name="freeze" '
+                         f'value="{_escape(freeze_param.split("=", 1)[1])}">')
     hiddens = (
         f'<input type="hidden" name="id" value="{report_id}">'
         + (f'<input type="hidden" name="result" value="{active_index}">' if result_param else "")
         + "".join(f'<input type="hidden" name="sort" value="{_escape(c)}">'
                   f'<input type="hidden" name="dir" value="{_escape(d)}">' for c, d in sorts)
         + (filter_hidden_inputs(filters) if filters else "")
-        + cols_hidden + nf_hidden
+        + cols_hidden + nf_hidden + freeze_hidden
     )
     return f"""
 <div class="modal" id="modal-export" role="dialog" aria-modal="true" aria-label="导出">
@@ -3025,6 +3102,29 @@ def build_export_modal_html(report_id, sorts, filters, cols_param,
   </div>
 </div>
 """
+
+
+def build_cell_pop_html() -> str:
+    """构建单元格全文浮层（点击被截断单元格时显示全文，JSON 自动美化）。"""
+    return (
+        '<div class="cell-pop-backdrop" id="cellPopBackdrop" '
+        'onclick="closeCellPop()"></div>'
+        '<div class="cell-pop" id="cellPop" role="dialog" aria-modal="true" '
+        'aria-labelledby="cellPopTitle">'
+        '<div class="pop-head">'
+        '<h3 id="cellPopTitle">单元格内容</h3>'
+        '<span class="col-name" id="cellPopCol"></span>'
+        '<button type="button" class="close" onclick="closeCellPop()" '
+        'aria-label="关闭">×</button>'
+        '</div>'
+        '<div class="pop-body"><pre id="cellPopContent"></pre></div>'
+        '<div class="pop-foot">'
+        '<span class="hint" id="cellPopHint"></span>'
+        '<button type="button" class="btn btn-primary btn-sm" '
+        'id="cellPopCopy" onclick="copyCellPopRaw()">复制原文</button>'
+        '</div>'
+        '</div>'
+    )
 
 
 def build_field_settings_panel_html(all_columns, display_columns, first_row=None) -> str:
@@ -3201,7 +3301,8 @@ def build_filter_form_html(form_id: str, form_hidden_str: str) -> str:
 
 
 def build_clear_filters_href(report_id, page_size, sorts, cols_param,
-                             result_param, nested_filter=None) -> str:
+                             result_param, nested_filter=None,
+                             freeze_param='') -> str:
     """构造「清除筛选」目标 URL：当前路径去掉 f_*/op_* 参数后的形态。
 
     批次5#19（spec ux-optimization）：筛选空态与筛选操作条共用，
@@ -3217,21 +3318,33 @@ def build_clear_filters_href(report_id, page_size, sorts, cols_param,
         href += "&amp;" + result_param
     if nested_filter:
         href += "&amp;" + build_nested_filter_param(nested_filter)
+    if freeze_param:
+        href += "&amp;" + freeze_param
     return href
 
 
 def build_filter_action_html(report_id, page_size, sorts, cols_param,
-                            result_param, filters, nested_filter=None) -> tuple:
+                            result_param, filters, nested_filter=None,
+                            freeze_param='') -> tuple:
     """构建筛选操作按钮和清除筛选提示 HTML。"""
     sorts = sorts or []
     filters = filters or []
     clear_href = build_clear_filters_href(
         report_id, page_size, sorts, cols_param, result_param,
-        nested_filter=nested_filter)
+        nested_filter=nested_filter, freeze_param=freeze_param)
 
+    # 无快筛条件时禁用「清除筛选」：clear_href 只去 f_*/op_*，与当前 URL 相同，
+    # 可点击会造成「点了没反应」的假象；置灰并给出原因提示（排序仍由排序条 ✕ 清除）。
+    if filters:
+        clear_btn = (f'<a href="{clear_href}" class="btn btn-outline btn-sm" '
+                     f'id="clearFiltersBtn">清除筛选</a>')
+    else:
+        clear_btn = ('<button type="button" class="btn btn-outline btn-sm" '
+                     'id="clearFiltersBtn" disabled aria-disabled="true" '
+                     'title="当前无筛选条件">清除筛选</button>')
     filter_action_html = (f'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
                          f'<button type="submit" form="ff" class="btn btn-primary btn-sm">筛选</button>'
-                         f'<a href="{clear_href}" class="btn btn-outline btn-sm">清除筛选</a>'
+                         + clear_btn
                          + render_filter_help() +
                          f'</div>')
 
@@ -5745,6 +5858,7 @@ def render_audit_page(
         common_css_assets=audit_common_assets,
         extra_css=extra_css.replace("$", "$$"),
         sidebar=sidebar_html,
+        body_class_attr="",
     )
 
     if message:

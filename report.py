@@ -72,7 +72,8 @@ from render import (
     PRESETS_CSS,
     build_filter_action_html, build_clear_filters_href,
     build_report_switcher_html,
-    build_api_urls_section_html, build_flash_html,
+    build_api_urls_section_html,
+    build_cell_pop_html, build_flash_html,
     EXPORT_CLIPBOARD_JS,
     _MD_CSS,
 )
@@ -356,6 +357,24 @@ def parse_result_names(raw: str, count: int = None) -> list[str]:
     return [names[i] if i < len(names) else f"结果{i + 1}" for i in range(count)]
 
 
+def parse_freeze(qs, max_cols: int) -> tuple[int, bool]:
+    """解析 freeze=N（固定显示列前 N 列）。
+
+    返回 (freeze_cols, explicit)：explicit 表示 URL 显式给了合法/可解析的 freeze 参数。
+    非法值/缺省返回 (0, False)；显式负数按 0 处理但仍视为显式；越界 clamp 到 0..max_cols。
+    """
+    raw = _qs_val(qs, "freeze")
+    if raw is None or raw == "":
+        return 0, False
+    try:
+        n = int(raw)
+    except (TypeError, ValueError):
+        return 0, False
+    if n < 0:
+        n = 0
+    return min(n, max(0, int(max_cols))), True
+
+
 # ===================================================================
 # HTML 模板（CSS）
 # ===================================================================
@@ -567,13 +586,15 @@ def render_sql_error_section(friendly: str, raw: str, report_id: int = 0,
             f'<pre>{_escape(raw)}</pre></details></div>{action}</div>')
 
 
-def _render_page_header(title: str = None) -> str:
+def _render_page_header(title: str = None, body_class: str = "report-page report-data-active") -> str:
     """报表页头部：公共 CSS（render._COMMON_CSS）+ 报表页特有 CSS + 代码高亮 CSS + Markdown 排版 CSS + 导航高亮。
 
     批次6#27a：title 可选传入（如报表名），默认保持站点标题。
+    body_class：数据页签工作区占满视口所需的 body 状态类；切到其它页签由 gotoTab 移除。
     """
     return render_page_header(title=title or "SqlReport", active_nav="report",
-                              extra_css=markdown_render.codehilite_css() + _MD_CSS + PRESETS_CSS)
+                              extra_css=markdown_render.codehilite_css() + _MD_CSS + PRESETS_CSS,
+                              body_class=body_class)
 
 
 def _js_string(s: str) -> str:
@@ -627,6 +648,8 @@ _FOOTER_GLUE = r"""
    /* 换页/首屏重放：当前可见页卡里若已有 mermaid（如 @ 直达带锚点），
       也要渲染出来。隐藏页卡不渲染（见 gotoTab）。 */
    renderTabMermaid(document.querySelector('.tabpanel.active'));
+   /* 报表数据表：紧凑/完整、全文浮层、前缀列冻结 */
+   if (typeof initReportTableInteractions === 'function') initReportTableInteractions();
  }
 /* ---- 规则预设：保存/改名/删除均为异步 JSON 操作 ---------------------------
    只修改预设记录并就地更新预设列表，不跳转、不刷新页面、不改当前规则/URL。
@@ -895,6 +918,7 @@ function renderTabMermaid(panel) {
   mermaid.run({ nodes: nodes });
 }
 function gotoTab(key) {
+  if (document.body) document.body.classList.toggle('report-data-active', key === 'data');
   document.querySelectorAll('.tabs .tab').forEach(function (b) {
     b.classList.toggle('active', b.getAttribute('data-tab') === key);
   });
@@ -1141,9 +1165,18 @@ function applyFieldSettings() {
     showFlashWarn('至少要保留一列');
     return;
   }
-  navigateTo(buildReportUrl({cols: cols.join(',')}));
+  var params = new URLSearchParams(window.location.search);
+  var freezeVal = params.get('freeze');
+  if (freezeVal !== null && freezeVal !== '') {
+    var fz = parseInt(freezeVal, 10);
+    if (!isNaN(fz) && fz > cols.length) freezeVal = String(cols.length);
+    if (!isNaN(fz) && fz < 0) freezeVal = '0';
+  }
+  var overrides = {cols: cols.join(',')};
+  if (freezeVal !== null && freezeVal !== '') overrides.freeze = freezeVal;
+  navigateTo(buildReportUrl(overrides));
 }
-/* 统一构造报表页 URL：显式处理 sort/dir/cols，其余参数（nested_filter、sql_query、
+/* 统一构造报表页 URL：显式处理 sort/dir/cols/freeze，其余参数（nested_filter、sql_query、
    result、筛选参数等）一律原样透传，避免组合操作互相清空配置。 */
 function buildReportUrl(overrides) {
   overrides = overrides || {};
@@ -1151,7 +1184,7 @@ function buildReportUrl(overrides) {
   var url = '/report?id=' + (params.get('id') || '');
   if (params.get('page_size')) url += '&page_size=' + encodeURIComponent(params.get('page_size'));
   if (params.get('result')) url += '&result=' + encodeURIComponent(params.get('result'));
-  var skip = {id: 1, page_size: 1, result: 1, page: 1, sort: 1, dir: 1, cols: 1};
+  var skip = {id: 1, page_size: 1, result: 1, page: 1, sort: 1, dir: 1, cols: 1, freeze: 1};
   var sortVals = [], dirVals = [];
   params.forEach(function(val, key) {
     if (skip[key]) return;
@@ -1171,6 +1204,10 @@ function buildReportUrl(overrides) {
   /* cols 是要保留的状态：调用方未显式覆盖时，沿用当前 URL 上的值 */
   var colsVal = overrides['cols'] !== undefined ? overrides['cols'] : params.get('cols');
   if (colsVal) url += '&cols=' + encodeURIComponent(colsVal);
+  var freezeVal = overrides['freeze'] !== undefined ? overrides['freeze'] : params.get('freeze');
+  if (freezeVal !== null && freezeVal !== undefined && freezeVal !== '') {
+    url += '&freeze=' + encodeURIComponent(String(freezeVal));
+  }
   return url;
 }
 var _dragSrcEl = null;
@@ -1460,6 +1497,8 @@ function switchResult(btn) {
    } else {
      var base = '/' + swi + '?id=' + rid + '&page_size=' + ps;
      if (so) base += '&sql_query=' + encodeURIComponent(so);
+     var fp = seg.dataset.freezeParam || '';
+     if (fp) base += '&' + fp;
      base += '&result=' + targetIdx;
      navigateTo(base);
    }
@@ -1520,7 +1559,203 @@ var filterTouchInit = (function () {
     });
   });
   if (vv) vv.addEventListener('resize', recalc);
+
 })();
+/* ---- 报表数据表：紧凑/完整 + 单元格全文 + 任意前缀列冻结 ---- */
+var _rtModeKey = 'sqlreport_report_table_mode';
+var _rtResizeBound = false;
+function _rtPanel() { return document.getElementById('reportDataPanel'); }
+function _rtWrap() { return document.getElementById('reportDataTableWrap'); }
+function _rtTable() { return document.getElementById('reportDataTable'); }
+function getReportTableMode() {
+  try { var m = localStorage.getItem(_rtModeKey); return m === 'full' ? 'full' : 'compact'; } catch (e) { return 'compact'; }
+}
+function setReportTableMode(mode, opts) {
+  opts = opts || {};
+  mode = (mode === 'full') ? 'full' : 'compact';
+  var panel = _rtPanel();
+  if (panel) panel.classList.toggle('full-mode', mode === 'full');
+  var compact = document.getElementById('modeCompact');
+  var full = document.getElementById('modeFull');
+  if (compact) compact.setAttribute('aria-pressed', mode === 'compact' ? 'true' : 'false');
+  if (full) full.setAttribute('aria-pressed', mode === 'full' ? 'true' : 'false');
+  if (!opts.silent) { try { localStorage.setItem(_rtModeKey, mode); } catch (e) {} }
+  refreshReportTruncated();
+}
+function refreshReportTruncated() {
+  var panel = _rtPanel();
+  var full = !!(panel && panel.classList.contains('full-mode'));
+  var tds = document.querySelectorAll('#reportDataTable tbody td');
+  Array.prototype.forEach.call(tds, function(td) {
+    td.classList.remove('truncated');
+    td.removeAttribute('tabindex');
+    td.removeAttribute('role');
+    td.removeAttribute('aria-label');
+    if (full) return;
+    var inner = td.querySelector('.cell-inner');
+    if (!inner) return;
+    if (inner.scrollHeight > inner.clientHeight + 1 || inner.scrollWidth > inner.clientWidth + 1) {
+      td.classList.add('truncated');
+      td.setAttribute('tabindex', '0');
+      td.setAttribute('role', 'button');
+      td.setAttribute('aria-label', '查看完整内容');
+      td.title = '点击查看完整内容';
+    } else { td.removeAttribute('title'); }
+  });
+}
+var _cellPopLastFocus = null;
+function openCellPop(td) {
+  if (!td) return;
+  var panel = _rtPanel();
+  if (panel && panel.classList.contains('full-mode')) return;
+  var inner = td.querySelector('.cell-inner');
+  var raw = inner ? inner.textContent : (td.textContent || '');
+  var col = td.getAttribute('data-col') || '';
+  var pretty = raw, isJson = false;
+  var trimmed = (raw || '').trim();
+  if ((trimmed.charAt(0) === '{' && trimmed.slice(-1) === '}') || (trimmed.charAt(0) === '[' && trimmed.slice(-1) === ']')) {
+    try { pretty = JSON.stringify(JSON.parse(trimmed), null, 2); isJson = true; } catch (e) { pretty = raw; }
+  }
+  var pop = document.getElementById('cellPop');
+  var bd = document.getElementById('cellPopBackdrop');
+  var title = document.getElementById('cellPopTitle');
+  var colEl = document.getElementById('cellPopCol');
+  var content = document.getElementById('cellPopContent');
+  var hint = document.getElementById('cellPopHint');
+  var copyBtn = document.getElementById('cellPopCopy');
+  if (!pop || !bd || !content) return;
+  _cellPopLastFocus = document.activeElement;
+  if (title) title.textContent = '单元格内容';
+  if (colEl) colEl.textContent = col ? ('列：' + col) : '';
+  content.textContent = pretty;
+  if (hint) { hint.textContent = isJson ? '已自动格式化 JSON；复制使用原始单元格文本。' : '显示完整单元格文本；复制使用原文。'; hint.classList.remove('ok'); }
+  if (copyBtn) { copyBtn.textContent = '复制原文'; copyBtn.setAttribute('data-raw', raw); }
+  bd.classList.add('on'); pop.classList.add('on');
+  if (copyBtn) { try { copyBtn.focus(); } catch (e) {} }
+}
+function closeCellPop() {
+  var pop = document.getElementById('cellPop'); var bd = document.getElementById('cellPopBackdrop');
+  if (pop) pop.classList.remove('on'); if (bd) bd.classList.remove('on');
+  if (_cellPopLastFocus && _cellPopLastFocus.focus) { try { _cellPopLastFocus.focus(); } catch (e) {} }
+  _cellPopLastFocus = null;
+}
+function fallbackCopyText(text, done) {
+  try {
+    var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select(); var ok = document.execCommand('copy'); document.body.removeChild(ta); done(!!ok);
+  } catch (e) { done(false); }
+}
+function copyCellPopRaw() {
+  var btn = document.getElementById('cellPopCopy'); var hint = document.getElementById('cellPopHint'); if (!btn) return;
+  var raw = btn.getAttribute('data-raw') || '';
+  function done(ok) {
+    btn.textContent = ok ? '已复制' : '复制失败';
+    if (hint) { hint.textContent = ok ? '已复制原始单元格文本。' : '浏览器拒绝写入剪贴板，请手动选中复制。'; hint.classList.toggle('ok', !!ok); }
+    setTimeout(function() { btn.textContent = '复制原文'; if (hint) { hint.textContent = '显示完整单元格文本；复制使用原文。'; hint.classList.remove('ok'); } }, 1600);
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(raw).then(function() { done(true); }, function() { fallbackCopyText(raw, done); });
+  } else { fallbackCopyText(raw, done); }
+}
+function bindCellPopDelegation() {
+  var wrap = _rtWrap(); if (!wrap || wrap.dataset.cellPopBound === '1') return; wrap.dataset.cellPopBound = '1';
+  wrap.addEventListener('click', function(e) { var td = e.target && e.target.closest ? e.target.closest('td.truncated') : null; if (!td || !wrap.contains(td)) return; openCellPop(td); });
+  wrap.addEventListener('keydown', function(e) { if (e.key !== 'Enter' && e.key !== ' ') return; var td = e.target && e.target.closest ? e.target.closest('td.truncated') : null; if (!td || !wrap.contains(td)) return; e.preventDefault(); openCellPop(td); });
+}
+function _rtVisibleColumns() {
+  var table = _rtTable(); if (!table) return [];
+  var ths = table.querySelectorAll('thead tr.head-row th[data-col]'); var cols = [];
+  Array.prototype.forEach.call(ths, function(th) { if (th.classList.contains('col-hidden') || th.style.display === 'none') return; cols.push(th.getAttribute('data-col')); });
+  return cols;
+}
+function getFreezeCount() {
+  var panel = _rtPanel(); if (!panel) return 0;
+  var n = parseInt(panel.getAttribute('data-freeze') || '0', 10); if (isNaN(n) || n < 0) n = 0;
+  var visible = _rtVisibleColumns(); if (n > visible.length) n = visible.length; return n;
+}
+function syncFreezeUrl(n) {
+  try {
+    var params = new URLSearchParams(window.location.search); params.set('freeze', String(n));
+    var qs = params.toString(); window.history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash);
+    document.querySelectorAll('input[name="freeze"]').forEach(function(inp) { inp.value = String(n); });
+    var ql = document.querySelector('a[href*="/quality/report?id="]');
+    if (ql) { var href = ql.getAttribute('href') || ''; if (href) { var u = new URL(href, window.location.origin); u.searchParams.set('freeze', String(n)); ql.setAttribute('href', u.pathname + '?' + u.searchParams.toString()); } }
+  } catch (e) {}
+}
+function updateFreezeScrollShadow() { var wrap = _rtWrap(); if (!wrap) return; wrap.classList.toggle('x-scrolled', wrap.scrollLeft > 1); }
+function updateFreezeChip() {
+  var chip = document.getElementById('freezeChip'); var btn = document.getElementById('unfreezeBtn');
+  var visible = _rtVisibleColumns(); var n = getFreezeCount();
+  if (chip) {
+    if (n > 0) { chip.textContent = '已固定前 ' + n + ' 列：' + visible.slice(0, n).join('、'); chip.classList.add('on'); chip.title = '对应 GET 参数 freeze=' + n + '；配置 JSON："freeze_cols": ' + n; }
+    else { chip.textContent = '未固定列（点表头图钉固定到当前列）'; chip.classList.remove('on'); chip.title = 'GET 参数 freeze=0；配置 JSON："freeze_cols": 0'; }
+  }
+  if (btn) { btn.disabled = n <= 0; if (n > 0) btn.classList.add('active'); else btn.classList.remove('active'); }
+}
+function applyFreeze() {
+  var table = _rtTable(); var wrap = _rtWrap(); if (!table || !wrap) return;
+  var n = getFreezeCount();
+  Array.prototype.forEach.call(table.querySelectorAll('.frozen,.frozen-edge'), function(el) { el.classList.remove('frozen', 'frozen-edge'); el.style.removeProperty('--freeze-left'); });
+  var ths = table.querySelectorAll('thead tr.head-row th[data-col]');
+  var offsets = []; var acc = 0; var visibleIdx = 0;
+  Array.prototype.forEach.call(ths, function(th) {
+    if (th.classList.contains('col-hidden') || th.style.display === 'none') return;
+    var col = th.getAttribute('data-col');
+    if (visibleIdx < n) { offsets.push({col: col, left: acc}); acc += th.getBoundingClientRect().width; }
+    visibleIdx++;
+  });
+  var offsetMap = {}; offsets.forEach(function(o) { offsetMap[o.col] = o.left; });
+  var frozenCols = offsets.map(function(o) { return o.col; });
+  Array.prototype.forEach.call(table.querySelectorAll('thead th[data-col], thead .qf-row td[data-col], tbody td[data-col]'), function(node) {
+    var col = node.getAttribute('data-col');
+    if (Object.prototype.hasOwnProperty.call(offsetMap, col)) {
+      node.classList.add('frozen');
+      node.style.setProperty('--freeze-left', offsetMap[col] + 'px');
+      if (frozenCols.length && col === frozenCols[frozenCols.length - 1]) node.classList.add('frozen-edge');
+    }
+  });
+  Array.prototype.forEach.call(table.querySelectorAll('.th-pin[data-freeze-col]'), function(btn) {
+    var col = btn.getAttribute('data-freeze-col'); var idx = frozenCols.indexOf(col); var on = idx >= 0;
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on && idx === frozenCols.length - 1) { btn.title = '已固定到当前列（点击取消固定）'; btn.setAttribute('aria-label', '取消固定：' + col); }
+    else if (on) { btn.title = '已固定；点击改为固定到当前列'; btn.setAttribute('aria-label', '固定到当前列：' + col); }
+    else { btn.title = '固定到当前列'; btn.setAttribute('aria-label', '固定到当前列：' + col); }
+  });
+  updateFreezeChip(); updateFreezeScrollShadow();
+}
+function setFreezeCount(n) {
+  var panel = _rtPanel(); if (!panel) return;
+  var visible = _rtVisibleColumns(); n = parseInt(n, 10); if (isNaN(n) || n < 0) n = 0; if (n > visible.length) n = visible.length;
+  panel.setAttribute('data-freeze', String(n)); applyFreeze(); syncFreezeUrl(n);
+}
+function onFreezePinClick(col) {
+  var visible = _rtVisibleColumns(); var idx = visible.indexOf(col); if (idx < 0) return;
+  var next = (getFreezeCount() === idx + 1) ? 0 : (idx + 1); setFreezeCount(next);
+}
+function clearFreeze() { setFreezeCount(0); }
+function bindFreezePins() {
+  var table = _rtTable(); if (!table || table.dataset.freezeBound === '1') return; table.dataset.freezeBound = '1';
+  table.addEventListener('click', function(e) { var btn = e.target && e.target.closest ? e.target.closest('.th-pin[data-freeze-col]') : null; if (!btn || !table.contains(btn)) return; e.preventDefault(); e.stopPropagation(); onFreezePinClick(btn.getAttribute('data-freeze-col')); });
+}
+function bindFreezeScrollWatch() {
+  var wrap = _rtWrap(); if (!wrap || wrap.dataset.freezeScrollBound === '1') return; wrap.dataset.freezeScrollBound = '1';
+  wrap.addEventListener('scroll', function() { updateFreezeScrollShadow(); });
+}
+function initReportTableInteractions() {
+  setReportTableMode(getReportTableMode(), {silent: true});
+  bindCellPopDelegation(); bindFreezePins(); bindFreezeScrollWatch();
+  applyFreeze(); refreshReportTruncated(); updateFreezeScrollShadow();
+  if (!_rtResizeBound) {
+    _rtResizeBound = true; var raf = null;
+    window.addEventListener('resize', function() { if (raf) cancelAnimationFrame(raf); raf = requestAnimationFrame(function() { raf = null; applyFreeze(); refreshReportTruncated(); }); });
+  }
+}
+document.addEventListener('keydown', function(e) { if (e.key === 'Escape') closeCellPop(); });
+if (!window.__rtApplyStoredColsWrapped && typeof applyStoredCols === 'function') {
+  window.__rtApplyStoredColsWrapped = true;
+  var _origApplyStoredCols = applyStoredCols;
+  applyStoredCols = function(reportId) { _origApplyStoredCols(reportId); try { applyFreeze(); refreshReportTruncated(); } catch (e) {} };
+}
 """
 
 
@@ -2254,7 +2489,8 @@ def render_report_page(conn, report_id: int, page: int = 1,
                        result_names_override: str = None,
                        flash: str = None,
                        report_override: dict = None,
-                       nested_filter: dict = None) -> str:
+                       nested_filter: dict = None,
+                       freeze: int = None) -> str:
     """
     渲染报表数据展示页，支持多字段排序/筛选/自定义列/多结果集。
     cols_raw: 原始 cols 参数字符串（如 "id,name,age"），由 execute_report 结果中的列名解析。
@@ -2264,6 +2500,7 @@ def render_report_page(conn, report_id: int, page: int = 1,
     flash: 操作结果提示（如 API 快捷开关回跳），None=不显示。
     report_override: 预览报表配置 dict（新建表单预览等无库中报表的场景），
                      提供后不再按 report_id 从库中读取。
+    freeze: URL 显式指定的前 N 列固定数（None 表示未指定，按 0 处理）。
     """
     if report_override is not None:
         report = report_override
@@ -2333,7 +2570,8 @@ def render_report_page(conn, report_id: int, page: int = 1,
                               sorts or [], filters or [], refresh,
                               display_columns, sql_override, active_index,
                               result_names_override=result_names_override,
-                              flash=flash, nested_filter=nested_filter)
+                              flash=flash, nested_filter=nested_filter,
+                              freeze=freeze)
 
 
 # ===================================================================
@@ -2350,7 +2588,8 @@ def _build_report_html(conn, report: dict, result: ReportResult,
                        active_index: int = 0,
                        result_names_override: str = None,
                        flash: str = None,
-                       nested_filter: dict = None) -> str:
+                       nested_filter: dict = None,
+                       freeze: int = None) -> str:
     """
     构建完整的报表 HTML，支持多结果集下拉切换。
     sorts/filters 均为列表。
@@ -2358,6 +2597,7 @@ def _build_report_html(conn, report: dict, result: ReportResult,
     sql_override: 预览模式时替代 report["sql_query"] 的临时 SQL。
     active_index: 当前激活的结果集索引。
     flash: 操作结果提示（如 API 快捷开关回跳），None=不显示。
+    freeze: URL 显式指定的前 N 列固定数（None 表示未指定，按 0 处理）。
     """
     sorts = sorts or []
     filters = filters or []
@@ -2368,6 +2608,14 @@ def _build_report_html(conn, report: dict, result: ReportResult,
     if display_columns is None:
         display_columns = all_columns
     cols_param = _build_cols_param(display_columns, all_columns)
+    freeze_cols = 0
+    if freeze is not None:
+        try:
+            freeze_cols = min(max(0, int(freeze)), len(display_columns))
+        except (TypeError, ValueError):
+            freeze_cols = 0
+    freeze_param = f"freeze={freeze_cols}" if freeze is not None else ""
+    freeze_attr = f' data-freeze="{freeze_cols}" data-freeze-explicit="{"1" if freeze is not None else "0"}"'
 
     # ---- 多结果集 ----
     num_results = len(result.results)
@@ -2377,7 +2625,7 @@ def _build_report_html(conn, report: dict, result: ReportResult,
     swi = ("report" if not sql_override else "report/preview")
     result_selector_html = build_result_selector_html(
         report_id, qs_page_size, result_names, active_index, sql_override, swi,
-        filters=filters, sorts=sorts)
+        filters=filters, sorts=sorts, freeze_param=freeze_param)
 
     # ---- Debug 信息、当前规则、备注均委托给 render.py 渲染 ----
     debug_html = build_debug_section_html(
@@ -2393,7 +2641,8 @@ def _build_report_html(conn, report: dict, result: ReportResult,
         filters, sorts, display_columns, all_columns, nested_filter=nested_filter,
         presets=presets, report_id=report_id, active_index=active_index,
         result_names=result_names, num_results=num_results,
-        page_size=qs_page_size, page=result.page)
+        page_size=qs_page_size, page=result.page,
+        freeze_cols=freeze_cols)
     memo_html = build_memo_section_html(report.get("memo") or "", report_id)
 
     # ---- API URL 区域 ----
@@ -2441,29 +2690,38 @@ def _build_report_html(conn, report: dict, result: ReportResult,
         # 保留嵌套筛选参数（FR-005）：随筛选表单提交原样带回
         nf_val = urllib.parse.quote(json.dumps(nested_filter, ensure_ascii=False), safe='')
         form_hidden.append(f'<input type="hidden" name="nested_filter" value="{_escape(nf_val)}">')
+    if freeze is not None:
+        form_hidden.append(f'<input type="hidden" name="freeze" value="{freeze_cols}">')
     form_hidden_str = "\n    ".join(form_hidden)
 
     # ---- 排序栏、表头、数据行、缓存标记、控制栏、面板均由 render.py 渲染 ----
     sort_bar_html = build_sort_bar_html(
         report_id, qs_page_size, sorts, filters, cols_param, result_param,
-        nested_filter=nested_filter)
+        nested_filter=nested_filter, freeze_param=freeze_param)
     display_indices = column_indices(display_columns, all_columns)
+    hidden_columns = [c for c in all_columns if c not in set(display_columns)]
+    hidden_indices = column_indices(hidden_columns, all_columns)
     thead_str = build_table_header_html(
         all_columns, display_columns, sorts, filters, report_id, qs_page_size, cols_param, result_param,
-        nested_filter=nested_filter)
+        nested_filter=nested_filter, hidden_columns=hidden_columns,
+        freeze_param=freeze_param)
 
     # 批次5#19：空态区分——有筛选时显示「没有符合筛选条件的行」+ 清除筛选链接
     clear_filters_href = build_clear_filters_href(
-        report_id, qs_page_size, sorts, cols_param, result_param, nested_filter=nested_filter)
+        report_id, qs_page_size, sorts, cols_param, result_param,
+        nested_filter=nested_filter, freeze_param=freeze_param)
     tbody = build_table_body_html(result.rows, display_indices,
                                   filters=filters or None,
                                   clear_filters_href=clear_filters_href,
-                                  display_columns=display_columns)
+                                  display_columns=display_columns,
+                                  hidden_indices=hidden_indices,
+                                  hidden_columns=hidden_columns)
 
     # R2-D：详情页表格下方恒显分页条（单页/空结果也显示 ‹ 1 › + 跳转）
     pagination = _build_pagination(report_id, result.page, result.total_pages,
                                     result.page_size, result.total, sorts, filters, cols_param, result_param if num_results > 1 else "",
-                                    nested_filter=nested_filter, always=True)
+                                    nested_filter=nested_filter, always=True,
+                                    freeze_param=freeze_param)
 
     cache_badge = build_cache_badge_html(result.cache_info,
         prefer_cache=bool(report.get("prefer_cache")),
@@ -2475,11 +2733,11 @@ def _build_report_html(conn, report: dict, result: ReportResult,
         report_id, qs_page_size, sorts, filters, cols_param, display_columns,
         active_index, cache_badge, result.total, result.total_pages,
         result_param=result_param, page=result.page, nested_filter=nested_filter,
-        result_html=result_selector_html)
+        result_html=result_selector_html, freeze_param=freeze_param)
 
     filter_action_html, clear_html = build_filter_action_html(
         report_id, qs_page_size, sorts, cols_param, result_param, filters,
-        nested_filter=nested_filter)
+        nested_filter=nested_filter, freeze_param=freeze_param)
 
     first_row_samples = {}
     if result.rows:
@@ -2556,8 +2814,9 @@ def _build_report_html(conn, report: dict, result: ReportResult,
         else:
             # 只查看该报表最近一次检测结果；发起新检测需在结果页点击「开始检测/重新检测」，避免每次查看都触发新一轮检测
             quality_cols = f"&{cols_param}" if cols_param else ""
+            quality_freeze = f"&{freeze_param}" if freeze_param else ""
             quality_action = (
-                f'<a href="/quality/report?id={report_id}{quality_cols}" '
+                f'<a href="/quality/report?id={report_id}{quality_cols}{quality_freeze}" '
                 f'class="btn btn-secondary" '
                 'title="查看该报表的质量检测结果">质量检测</a>')
     page_head = f'''
@@ -2581,6 +2840,7 @@ def _build_report_html(conn, report: dict, result: ReportResult,
       {filter_hidden_inputs(filters or []) if filters else ""}
       {f'<input type="hidden" name="cols" value="{_escape(",".join(display_columns))}">' if cols_param else ""}
       {f'<input type="hidden" name="nested_filter" value="{_escape(urllib.parse.quote(json.dumps(nested_filter, ensure_ascii=False), safe=""))}">' if nested_filter else ""}
+      {f'<input type="hidden" name="freeze" value="{freeze_cols}">' if freeze is not None else ""}
       {f'<input type="hidden" name="result" value="{active_index}">' if result_param else ""}
       <button type="submit" class="btn btn-primary">刷新数据</button>
     </form>
@@ -2617,13 +2877,18 @@ def _build_report_html(conn, report: dict, result: ReportResult,
                 + "</div>")
 
     data_panel = (
-        '<div class="tabpanel active" data-panel="data">'
+        f'<div class="tabpanel active" data-panel="data" id="reportDataPanel"{freeze_attr}>'
+        + '<div class="report-data-workspace" id="reportDataWorkspace">'
         + controls
         + filter_action_html + clear_html
         + sort_bar_html
         + filter_form_html
-        + '<div class="table-wrap" id="reportDataTableWrap"><table>' + thead_str + tbody + "</table></div>"
+        + f'<div class="table-wrap" id="reportDataTableWrap" data-freeze="{freeze_cols}">'
+          '<table id="reportDataTable" class="report-data-table">'
+          + thead_str + tbody + "</table></div>"
         + pagination
+        + "</div>"
+        + build_cell_pop_html()
         + "</div>"
     )
     rules_panel = ('<div class="tabpanel" data-panel="rules">' + current_rules_html + "</div>")
@@ -2786,7 +3051,7 @@ def _handle_refresh_cache(conn, form_data: dict) -> tuple[int, str, dict]:
                  else "错误: 缓存重建失败，数据未刷新，请稍后重试或检查数据库连接")
     keep = {"id": [str(report_id)], "flash": [flash_msg]}
     for key, vals in form_data.items():
-        if key in ("page", "page_size", "sort", "dir", "cols", "result"):
+        if key in ("page", "page_size", "sort", "dir", "cols", "result", "freeze", "nested_filter"):
             keep[key] = vals
         elif key.startswith("f_") or key.startswith("op_"):
             keep[key] = vals
@@ -2896,6 +3161,14 @@ def _report_url_with_rules(report_id: int, rules: dict,
         # 多结果集（含 result=0）或显式索引 >0 时保留关联。
         if ri is not None and (ri > 0 or "result" in rules):
             pairs.append(("result", str(ri)))
+    freeze_raw = rules.get("freeze_cols", rules.get("freeze"))
+    if freeze_raw is not None and freeze_raw != "":
+        try:
+            fz = int(freeze_raw)
+            if fz >= 0:
+                pairs.append(("freeze", str(fz)))
+        except (TypeError, ValueError):
+            pass
     if flash:
         pairs.append(("flash", flash))
     return "/report?" + urllib.parse.urlencode(pairs)
@@ -3169,11 +3442,19 @@ def handle_request(conn, method: str, path: str, query: str,
                 preview_nested = parse_nested_filter(form_data)
             except ValueError:
                 preview_nested = None
+            preview_freeze = None
+            raw_freeze = _last("freeze", None)
+            if raw_freeze is not None and str(raw_freeze) != "":
+                try:
+                    preview_freeze = max(0, int(raw_freeze))
+                except (TypeError, ValueError):
+                    preview_freeze = None
             return 200, render_report_page(conn, preview_id, sql_override=sql_override,
                                              report_override=report_cfg,
                                              active_index=preview_result,
                                              result_names_override=preview_names or None,
-                                             nested_filter=preview_nested), {}
+                                             nested_filter=preview_nested,
+                                             freeze=preview_freeze), {}
         # 无 id：新建预览（缺少 pool_id 或 SQL 时回退报表选择页，兼容历史行为）
         pool_id_raw = _last("pool_id", "") or ""
         if not pool_id_raw or not sql_override:
@@ -3199,11 +3480,19 @@ def handle_request(conn, method: str, path: str, query: str,
             preview_nested = parse_nested_filter(form_data)
         except ValueError:
             preview_nested = None
+        preview_freeze = None
+        raw_freeze = _last("freeze", None)
+        if raw_freeze is not None and str(raw_freeze) != "":
+            try:
+                preview_freeze = max(0, int(raw_freeze))
+            except (TypeError, ValueError):
+                preview_freeze = None
         return 200, render_report_page(conn, 0, sql_override=sql_override,
                                          report_override=preview_report,
                                          active_index=preview_result,
                                          result_names_override=preview_names or None,
-                                         nested_filter=preview_nested), {}
+                                         nested_filter=preview_nested,
+                                         freeze=preview_freeze), {}
 
     qs = urllib.parse.parse_qs(query, keep_blank_values=True)
 
@@ -3282,8 +3571,17 @@ def handle_request(conn, method: str, path: str, query: str,
     # 多结果集索引
     active_index = parse_result_index(qs)
 
+    # 冻结列：显式 freeze=0 也要保留（可覆盖配置默认）
+    freeze_val = None
+    raw_freeze = _qs_val(qs, "freeze")
+    if raw_freeze is not None and raw_freeze != "":
+        try:
+            freeze_val = max(0, int(raw_freeze))
+        except (TypeError, ValueError):
+            freeze_val = None
+
     html = render_report_page(conn, report_id, page, page_size, pool_override,
                               sorts, filters, False, cols_raw,
                               active_index=active_index, flash=flash_msg,
-                              nested_filter=nested_filter)
+                              nested_filter=nested_filter, freeze=freeze_val)
     return 200, html, {}

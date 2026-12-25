@@ -23,7 +23,7 @@
 
 入口：`docs/compose/knowledge/README.md` + `INDEX.md`。
 
-**文档结构约定**：`AGENTS.md` 只保留「每次任务都要读」的最小集（硬性约束 + §0 入口引导路由表 + 环境命令 + 收尾检查单）；凡「只在特定类型任务才需要」的流程全文一律在本库分卷，新增内容先判断它属于最小集还是分卷。
+**文档结构约定**：`AGENTS.md` 只留最小集（硬性约束 + §0 路由表 + 环境命令 + 收尾检查单）；特定任务流程全文在本库分卷，新增前先判归属。
 
 ## 概念掌握表
 
@@ -71,6 +71,7 @@
 | 端到端压测噪声约 ±6%，收益须用隔离 A/B | practiced | 做性能对比时 |
 | 全量测试治理：慢用例治因 → 后台起跑 → 预算红线 | practiced | 新增慢用例时；数据见 `docs/compose/reports/test-fullrun-perf-20261020.md` |
 | 报表规则预设（`report_presets`，`result_index` 子表格关联） | mastered | 规则页签/预设 CRUD；应用走 302 重建 URL |
+| 报表数据表交互（吸顶/全文/前缀冻结） | mastered | `freeze=N` / `freeze_cols`、视口 flex、`initReportPage` 重放 |
 | Markdown 渲染：`render_markdown` 转义/列表边界/sanitize 未闭合恢复 | mastered | 改备注/描述渲染时；`<id>` 毒化栈、列表项粘连 |
 | 质量检测：逐子表/语句计时、含写报表整份排除、执行时记录、结果文件存 `quality-results/` | mastered | 改 quality_check/store/page 或池阈值、调度 task_type 时 |
 
