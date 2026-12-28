@@ -37,11 +37,11 @@ POST /report/preview   sql_query / id / pool_id / allow_write（hidden+checkbox 
 
 实现 `result_transform.parse_filter_expr`，文案 `filter_help.py`（报表页 + 审计页 + 条件构建器），两者必须对齐（`tests/test_filter_help.py` 钉死）。
 
-- 操作符：`contains/notcontains`（**不敏感**）、`eq/neq`（**敏感**、fullmatch、通配仍可用）、`gt/lt/gte/lte`（数值 / ISO 日期 / 日期时间，不可比**静默跳过**；日期/日期时间支持 `YYYY-MM-DD`、`YYYY-MM-DD HH:MM[:SS[.fff]]`、`T` 分隔，年月日/时分秒可非零填充如 `2026-1-1 0:0:0`，纯日期与日期时间混比时按当日 00:00:00）、`isempty/notempty`。
+- 操作符：`contains/notcontains`（**不敏感**）、`eq/neq`（**敏感**、fullmatch、通配仍可用）、`gt/lt/gte/lte`（数值 / ISO 日期 / 日期时间，不可比**静默跳过**；日期/日期时间支持 `YYYY-MM-DD`、`YYYY-MM-DD HH:MM[:SS[.fff]]`、`T` 分隔，年月日/时分秒可非零填充如 `2026-1-1 0:0:0`，纯日期与日期时间混比时按当日 00:00:00；时区混比按墙上时间）、`isempty/notempty`。
 - 值表达式：`*` → `.*`；英文逗号 **OR**（有裸逗号才 strip+丢空段，**无逗号不 strip**）；`\*` `\,` `\\` 转义（逗号前连续 `\` 奇数=字面逗号）。
 - 多列之间 **AND**；未知列/操作符静默跳过；空多值（`" , "`）→ 条件忽略。
 - `invalid_numeric_filters` → 仅报表页 flash。
-- 嵌套：`filter_rows_nested` + `validate_nested_filter`；`resolve_expression` 支持 `now()/today()/yesterday()/tomorrow()/date_add/date_sub`（`now()` 实际返回**今天日期**串）。
+- 嵌套：`filter_rows_nested` + `validate_nested_filter`；`resolve_expression` 支持 `now()/today()/yesterday()/tomorrow()/date_add/date_sub`（`now()` 实际返回**今天日期**串；单位可带引号，`year` 月末裁剪）。
   **前端帮助里的日期解析是它的 JS 镜像**：`filter_help._NF_HELP_JS` 的 `nfHelpResolve`（+ 帮助分区 `_NESTED_FILTER_EXPR_SECTIONS`）。改支持语法/返回值必须**同一任务**改后端、JS 镜像与帮助文案三处，否则预览会与真实筛选不一致。
   **前端帮助（2026-12-04）**：入口 `.nf-help-btn`（`ƒx`）在值输入框内，值类型=字段/操作符=为空不渲染；L1 浮层（PC）或底部抽屉（触屏）按 `.nf-help-sec[data-ops][data-vtypes]` 过滤并实时预览；示例 `data-fill` 覆盖 `nfHelpTarget`；L2 为 `.side-panel`/全高抽屉 + 搜索。内容源 `_NESTED_FILTER_EXPR_SECTIONS`，样式 `.nf-help-*`，E2E `scripts/ui-v2/e2e/nested-help-check.mjs`。
 - `column_indices(display_cols, all_columns) -> list[int]` 是列序映射的单一实现；**不要**再手写 `{name: idx ...}` + 列表推导（B7-4 已收口）。
@@ -64,7 +64,7 @@ POST /report/preview   sql_query / id / pool_id / allow_write（hidden+checkbox 
 | 截断载体 | 头 `X-Export-Truncated`；CSV 尾注释；JSON `_meta.truncated`（报表名恰为 `_meta` 时跳过 JSON 标记），取自 `ReportResult.truncated` |
 | ZIP | tempfile → ZIP_DEFLATED → 读回；内 `{报表名}.csv\|json` |
 | ZIP 落盘安全 | **磁盘落点名必须与报表名解耦**（用常量 `payload<ext>` / `payload.zip`），`arcname` 才传原名——报表名用户可控，直接当落点名会让 `/export?zip=1` 写到 tmpdir 之外（CWE-22，2026-10-10 B3 修）。门禁 `tests/test_b3_export_zip_safety.py` |
-| smart_quotes | 1 十进制、2 科学计数法、4 千分位；`json_no_quotes=1` ≡ 全开 |
+| smart_quotes | 1 十进制、2 科学计数法、4 千分位；`json_no_quotes=1` ≡ 全开；Decimal 仅去小数尾零 |
 
 - 导出 CSV：**QUOTE_ALL + BOM + `\n`**；API CSV：**QUOTE_MINIMAL + CRLF + 仅 pretty BOM**（勿混用）。
 - 共用序列化：`export.rows_to_csv`（导出 / API / 审计）。
@@ -117,8 +117,8 @@ report.allow_write 与 sql_contains_write(sql)
 ## 预设 / 模板 / Markdown
 
 - `preset_cases`：DEBUG 导入夹具；upsert 不删多余行。
-- `json_template`：`{{data}}` 单结果 / `{{results}}` 全结果键集不同；校验须传 `keys`。
-- `markdown_render.render_markdown`：消毒 HTML 单一来源；mermaid 预提取；memo/描述共用。报表页 mermaid 须「页卡可见」时才渲染（隐藏容器里渲染会退化成空图并打 `data-processed`），失败模式见 `06-ui-interactions.md`。
+- `json_template`：`{{data}}` 单结果 / `{{results}}` 全结果键集不同；校验须传 `keys`；`render_template` 同按 `keys` 拒绝键集外占位符。
+- `markdown_render.render_markdown`：消毒 HTML 单一来源；mermaid 预提取；memo/描述共用；属性值须 HTML 转义。报表页 mermaid 须「页卡可见」时才渲染（隐藏容器里渲染会退化成空图并打 `data-processed`），失败模式见 `docs/compose/knowledge/06-ui-interactions.md`。
   - 渲染前 `_preprocess_src`：fenced code 原文不动；无配对闭合标签的 ASCII `<tag>`（如 SQL 占位符 `<id>`）转义为 `&lt;tag&gt;` 字面文本。
   - `_normalize_lists` 补列表边界：列表项前补空行、4+ 空格缩进压到顶格、顶格正文出现时结束列表；缩进 ≥4 的续行仍属于列表项。否则「正文 + 紧跟的 `- `/`1. `」与「列表项 + 紧跟的顶格正文」都是 lazy continuation：前者退化成文字，后者被吞进上一个 `<li>` 让两组列表粘连（2026-12-09「口径来源/前端列头」段根因）。
   - sanitize 错误恢复：void 标签在跳过态仍输出、结束标签向下找同名项并弹出其上未闭合项。根因（2026-12-09 报表备注 BUG）：`<id>` 被 markdown 当 raw HTML 透传且无 `</id>`，非法标签永久留在跳过栈，吞掉其后所有 `<br>`/`</p>`，表现为「后半段换行丢失 + 列表消失」。

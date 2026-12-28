@@ -125,11 +125,28 @@ class TestAuditPageRender(_AuditConnTestCase):
         self.assertNotIn("op_0", body)
 
     def test_render_flash_message(self):
-        """flash 参数：渲染提示消息"""
+        """flash 参数：渲染提示消息，清理成功使用成功样式"""
         code, body, _ = audit_page.handle_audit_request(
             "GET", "flash=%E6%B8%85%E7%90%86%E6%88%90%E5%8A%9F")
         self.assertEqual(code, 200)
         self.assertIn("清理成功", body)
+        self.assertIn("flash-success", body)
+
+    def test_render_flash_error_with_success_substring(self):
+        """异常消息含「成功」时仍按错误样式渲染（不能误判成功）"""
+        msg = urllib.parse.quote("清理失败：记录已成功回滚")
+        code, body, _ = audit_page.handle_audit_request("GET", f"flash={msg}")
+        self.assertEqual(code, 200)
+        self.assertIn("flash-error", body)
+        self.assertNotIn("flash-success", body)
+
+    def test_clean_controls_match_filter_delete_semantics(self):
+        """清理按钮与确认文案说明按当前筛选删除（无筛选=全部）"""
+        code, body, _ = audit_page.handle_audit_request("GET", "")
+        self.assertEqual(code, 200)
+        self.assertIn("清理当前筛选", body)
+        self.assertNotIn(">清理过期<", body)
+        self.assertIn("未设置筛选条件时将删除全部日志", body)
 
     def test_render_filter_help_entry(self):
         """筛选表单旁含 ? 帮助入口（默认收起，单一来源渲染）"""

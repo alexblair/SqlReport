@@ -69,6 +69,31 @@ class TestDatetimeFilterCompare(unittest.TestCase):
         result = filter_rows(rows, self.columns, [("ts", "gt", "2025-10-14 23:59:59")])
         self.assertEqual([r[0] for r in result], [1])
 
+    def test_aware_and_naive_datetime_do_not_raise(self):
+        rows = [(1, "2024-01-01T00:00:00+08:00"),
+                (2, "2023-12-31T00:00:00")]
+        result = filter_rows(rows, self.columns,
+                             [("ts", "gte", "2024-01-01")])
+        self.assertEqual([r[0] for r in result], [1])
+
+    def test_quoted_unit_date_add_and_sub(self):
+        from result_transform import resolve_expression
+        self.assertEqual(
+            resolve_expression("date_add(date('2024-01-31'),1,'month')"),
+            "2024-02-29")
+        self.assertEqual(
+            resolve_expression("date_sub(date('2024-03-31'),1,'month')"),
+            "2024-02-29")
+
+    def test_year_shift_clamps_leap_day(self):
+        from result_transform import resolve_expression
+        self.assertEqual(
+            resolve_expression("date_add(date('2024-02-29'),1,'year')"),
+            "2025-02-28")
+        self.assertEqual(
+            resolve_expression("date_add('2024-02-29',1,year)"),
+            "2025-02-28")
+
     def test_invalid_numeric_filters_accepts_datetime(self):
         bad = invalid_numeric_filters([("ts", "gt", "2021-01-01 0:0:0")])
         self.assertEqual(bad, [])

@@ -594,16 +594,19 @@ def _render_rules_tab(conn, flash: str) -> str:
 def _render_settings_tab(conn, flash: str) -> str:
     s = db.get_quality_settings(conn)
     fields = [
-        ("connect_slow_ms", "连接慢阈值（ms）", s["connect_slow_ms"]),
-        ("exec_slow_ms", "运算慢阈值（ms）", s["exec_slow_ms"]),
-        ("probe_timeout_sec", "硬超时（秒）", s["probe_timeout_sec"]),
-        ("max_concurrency", "检测并发数", s["max_concurrency"]),
-        ("retention_days", "结果默认保留（天，0=永久）", s["retention_days"]),
+        ("connect_slow_ms", "连接慢阈值（ms）", s["connect_slow_ms"], 1, 86400000),
+        ("exec_slow_ms", "运算慢阈值（ms）", s["exec_slow_ms"], 1, 86400000),
+        ("probe_timeout_sec", "硬超时（秒）", s["probe_timeout_sec"], 1, 86400),
+        ("max_concurrency", "检测并发数", s["max_concurrency"], 1, 16),
+        ("retention_days", "结果默认保留（天，0=永久）", s["retention_days"], 0, 36500),
     ]
     inputs = "".join(
         f'<label>{_escape(label)}<input type="number" name="{key}" '
-        f'value="{int(val)}" min="0" required></label>'
-        for key, label, val in fields)
+        f'value="{int(val)}" min="{lo}" max="{hi}" required></label>'
+        for key, label, val, lo, hi in fields)
+    retention_days = int(s["retention_days"])
+    cleanup_btn_label = ("清理全部历史数据" if retention_days == 0
+                         else f"清理 {retention_days} 天前数据")
     form = (
         '<div class="card"><div class="card-head"><h2>检测设置</h2></div>'
         '<p class="muted">全局默认值：代码提供兜底默认，这里可修改；连接池选择「使用全局默认值」时实时读取当前值，不复制快照。</p>'
@@ -616,14 +619,25 @@ def _render_settings_tab(conn, flash: str) -> str:
         '<form method="post" action="/quality/cleanup" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap" '
         'onsubmit="return confirmQualityCleanup(this)">'
         f'<label>清理多少天前的数据<span class="field-hint">0 = 清理全部历史数据</span>'
-        f'<input type="number" name="days" value="{int(s["retention_days"] or 90)}" min="0" required></label>'
-        '<button type="submit" class="btn btn-danger">清理 N 天前数据</button>'
+        f'<input type="number" name="days" value="{retention_days}" min="0" required '
+        f'oninput="syncQualityCleanupBtn(this.form)"></label>'
+        f'<button type="submit" class="btn btn-danger">{_escape(cleanup_btn_label)}</button>'
         '</form>'
         '<script>'
+        'function syncQualityCleanupBtn(form){'
+        'var input=form.querySelector(\'input[name="days"]\');'
+        'var btn=form.querySelector(\'button[type="submit"]\');'
+        'if(!input||!btn)return;'
+        'var days=parseInt(input.value||"0",10);'
+        'if(days>0)btn.textContent="清理 "+days+" 天前数据";'
+        'else if(days===0)btn.textContent="清理全部历史数据";'
+        'else btn.textContent="清理 N 天前数据";}'
         'function confirmQualityCleanup(form){'
         'var days=parseInt((form.querySelector(\'input[name="days"]\')||{}).value||"0",10);'
         'if(days===0)return confirm("确定清理全部质量检测结果文件？清理后不可恢复");'
         'return confirm("确定清理 "+days+" 天前的质量检测结果文件？清理后不可恢复");}'
+        'var qcForm=document.querySelector(\'form[action="/quality/cleanup"]\');'
+        'if(qcForm)syncQualityCleanupBtn(qcForm);'
         '</script></div>')
     return flash + form
 

@@ -504,13 +504,19 @@ _active_runs = 0
 def _start_one_locked() -> None:
     global _active_runs
     while _pending_runs:
+        conn = None
         try:
             conn = db.get_config_db()
             limit = int(config_db.get_quality_settings(conn).get(
                 "max_concurrency") or 1)
-            conn.close()
         except Exception:
             limit = 1
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
         limit = max(1, min(limit, 16))
         if _active_runs >= limit:
             return

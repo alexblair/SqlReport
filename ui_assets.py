@@ -1711,6 +1711,11 @@ html[data-tint=pine] .sidebar .brand .logo{background:linear-gradient(150deg,#3f
 form.config-form{max-width:1200px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
   grid-auto-flow:dense;column-gap:32px;row-gap:16px;align-items:start}
 form.config-form.sched-form{max-width:1560px}
+.branding-current{display:flex;align-items:center;gap:12px;padding:10px 12px;background:var(--bg-subtle);border:1px solid var(--line);border-radius:var(--r-md)}
+.branding-current-icon{width:32px;height:32px;border:1px solid var(--line);border-radius:var(--r-sm);flex:none;image-rendering:pixelated}
+.branding-current-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+.branding-current-title{font-size:var(--fs-13);font-weight:600;color:var(--ink-1)}
+.branding-current-main .muted{font-size:var(--fs-12)}
 form.config-form .span-full{grid-column:1 / -1}
 .config-form label{display:block;margin-top:0;font-weight:600;font-size:var(--fs-13);color:var(--ink-2)}
 .config-form .field-hint{display:block;margin-top:4px;font-weight:400;color:var(--ink-3);font-size:var(--fs-12)}

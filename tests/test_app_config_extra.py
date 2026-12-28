@@ -138,6 +138,23 @@ class TestSmartDecimalTextNegativeZero(unittest.TestCase):
         self.assertEqual(result, "0")
 
 
+class TestAuditDbConfigRobustness(unittest.TestCase):
+    """get_audit_db_config 对异常配置类型安全回退。"""
+
+    def test_non_dict_section_and_bad_retention(self):
+        with mock.patch.object(app_config, "get_config",
+                               return_value={"audit_db": None}):
+            cfg = app_config.get_audit_db_config()
+            self.assertEqual(cfg["path"], "audit.db")
+            self.assertEqual(cfg["retention_days"], 0)
+        with mock.patch.object(
+                app_config, "get_config",
+                return_value={"audit_db": {"path": "", "retention_days": "bad"}}):
+            cfg = app_config.get_audit_db_config()
+            self.assertEqual(cfg["path"], "audit.db")
+            self.assertEqual(cfg["retention_days"], 0)
+
+
 class TestGetActiveDbConfigAllDisabled(unittest.TestCase):
     """9. get_active_db_config: 全禁用返回默认 SQLite"""
 

@@ -176,10 +176,9 @@ def render_template(template: str, context: dict, keys: tuple = None,
     valid = keys if keys is not None else _VALID_KEYS
     segments = _split_segments(template)
     for kind, start, _end, name in segments:
-        if kind == "ph" and name not in context:
-            # 合法键缺失 → null（可选键语义）；键集外键 → 未知占位符
-            if name in valid:
-                continue
+        if kind == "ph" and name not in valid:
+            # 键集外键一律报未知占位符（即使 context 里恰好有同名键）；
+            # 合法键缺失 → 渲染为 null（可选键语义）
             line, col = _pos_to_line_col(template, start)
             display = "{{" + name + "}}"
             return False, "", f"未知占位符 {display} 位于第 {line} 行第 {col} 列"

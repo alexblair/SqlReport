@@ -375,6 +375,9 @@ class TestSchedulerPage(SchedulerHttpTest):
         code, body, _ = self._get("/config/scheduler")
         self.assertEqual(code, 200)
         self.assertIn("全局已停用", body)
+        self.assertIn("不会自动执行，仍可手动「立即执行」", body)
+        self.assertIn("全局停用时不会自动执行，仍可手动「立即执行」", body)
+        self.assertNotIn("仅展示不执行", body)
         self.assertIn("报表A", body)
 
     def test_reports_list_badges(self):
@@ -498,6 +501,7 @@ class TestSchedulerEndpoints(SchedulerHttpTest):
         code, result, _ = self._post(f"/config/scheduler/run/{sid}", {})
         self.assertEqual(code, 302)
         self.assertIn("/config/scheduler", result)
+        self.assertIn("任务已执行，结果见「上次结果」", urllib.parse.unquote(result))
         self.mock_exec.assert_called_once()               # 未启动仍可触发（B21 降级）
         rec = self._audit_of("scheduled_run")[0]
         self.assertEqual(rec["user"], "admin")

@@ -200,22 +200,29 @@ class TestReportFormOutputLimit(unittest.TestCase):
         self.assertIn('name="allow_all_output" value="1">', body)
         self.assertNotIn('name="allow_all_output" value="1" checked>', body)
         self.assertIn('name="max_rows" value="100000"', body)
-        self.assertNotIn("确定开启全部输出", body, "关闭状态不显示开启 confirm")
+        self.assertIn('data-aao-initial="0"', body)
+        self.assertNotIn(" onsubmit=\"return confirm('确定开启全部输出", body,
+                         "不在表单静态挂 confirm，交由脚本按本次开启判定")
+        self.assertIn("关闭时页面、导出、API 与剪贴板均只保留前 N 行", body)
 
     def test_edit_form_legacy_checked(self):
-        """FT-02：编辑存量报表（allow_all_output=1）→ checkbox 勾选 + confirm。"""
+        """FT-02：编辑存量报表（allow_all_output=1）→ checkbox 勾选 + 初始已开启标记。"""
         rid = db.add_report(self.conn, "存量", "SELECT 1", 20, self.pool_id,
                             allow_all_output=1)
         body = self._form(f"/config/reports/{rid}/edit")
         self.assertIn('name="allow_all_output" value="1" checked>', body)
-        self.assertIn("确定开启全部输出", body, "开启状态保存前 confirm")
+        self.assertIn('data-aao-initial="1"', body)
+        self.assertNotIn(" onsubmit=\"return confirm('确定开启全部输出", body,
+                         "已开启保存/取消勾选不再静态确认")
+        self.assertIn("!wasOn && aaoCb.checked", body)
 
-    def test_edit_form_off_state_no_confirm(self):
-        """FT-02：编辑关闭状态的报表 → 无开启 confirm。"""
+    def test_edit_form_off_state_no_static_confirm(self):
+        """FT-02：编辑关闭状态的报表 → 初始关闭标记，仅本次勾选开启时确认。"""
         rid = db.add_report(self.conn, "关闭", "SELECT 1", 20, self.pool_id,
                             allow_all_output=0)
         body = self._form(f"/config/reports/{rid}/edit")
-        self.assertNotIn("确定开启全部输出", body)
+        self.assertIn('data-aao-initial="0"', body)
+        self.assertNotIn(" onsubmit=\"return confirm('确定开启全部输出", body)
 
     def test_edit_form_shows_max_rows(self):
         """FT-02：编辑表单回显 max_rows 原值。"""

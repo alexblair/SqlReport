@@ -1069,6 +1069,18 @@ class TestParseFiltersNewFormat(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0][1], "contains")
 
+    def test_parse_qs_decoded_percent_kept_single_decode(self):
+        """query string 经 parse_qs 解码一次后不得二次 unquote 破坏字面 %XX"""
+        import urllib.parse
+        qs = urllib.parse.parse_qs(
+            "f_%E5%88%97_100%2525=v&op_%E5%88%97_100%2525=gt"
+            "&nested_filter=" + urllib.parse.quote(
+                '{"col":"ts","op":"eq","value":"100%25"}'))
+        result = report.parse_filters(qs)
+        self.assertIn(("列_100%25", "gt", "v"), result)
+        nf = report.parse_nested_filter(qs)
+        self.assertEqual(nf["value"], "100%25")
+
 
 class TestNofilter(unittest.TestCase):
     """不筛选（nofilter）相关测试"""

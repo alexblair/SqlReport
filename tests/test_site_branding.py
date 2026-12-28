@@ -570,6 +570,118 @@ class TestSiteSettingsStore(unittest.TestCase):
             self.assertEqual(branding.read_site_settings(), {})
 
 
+class _LegacyCursor:
+    def __init__(self, rows, fail=False):
+        self.rows = rows
+        self.fail = fail
+
+    def execute(self, sql):
+        if self.fail:
+            raise RuntimeError("no site_settings table")
+
+    def fetchall(self):
+        return list(self.rows)
+
+    def close(self):
+        pass
+
+
+class _LegacyConn:
+    def __init__(self, rows=(), fail=False):
+        self.rows = list(rows)
+        self.fail = fail
+        self.closed = False
+        self.cursor_obj = _LegacyCursor(self.rows, fail=fail)
+
+    def cursor(self):
+        return self.cursor_obj
+
+    def close(self):
+        self.closed = True
+
+
+class TestLegacySiteSettingsMigration(unittest.TestCase):
+    """旧版配置库 site_settings → 实例本地 SQLite 的一次性迁移。"""
+
+    def setUp(self):
+        import os
+        import tempfile
+        fd, self.path = tempfile.mkstemp(suffix=".db", prefix="branding-legacy-")
+        os.close(fd)
+        os.unlink(self.path)
+        self.p1 = patch.object(branding, "_SITE_DB_PATH", self.path)
+        self.p2 = patch.object(branding, "_DEFAULT_SITE_DB_PATH", self.path)
+        self.p1.start()
+        self.p2.start()
+        branding.invalidate_site_branding_cache()
+
+    def tearDown(self):
+        self.p1.stop()
+        self.p2.stop()
+        try:
+            import os
+            os.unlink(self.path)
+        except OSError:
+            pass
+        branding.invalidate_site_branding_cache()
+
+    def test_empty_local_migrates_legacy_and_persists(self):
+        conn = _LegacyConn([
+            ("favicon_mode", "color"),
+            ("favicon_color", "#f0f0f0"),
+            ("title_prefix", ""),
+            ("evil_key", "x"),
+        ])
+        with patch("config_db.get_config_db", return_value=conn):
+            got = branding.read_site_settings()
+        self.assertEqual(got, {"favicon_mode": "color",
+                               "favicon_color": "#f0f0f0", "title_prefix": ""})
+        self.assertTrue(conn.closed, "旧版连接应关闭")
+        # 已落本地：后续读取不再触碰旧版配置库
+        with patch("config_db.get_config_db",
+                   side_effect=AssertionError("不应重复读取旧版配置库")):
+            got2 = branding.read_site_settings()
+        self.assertEqual(got2, got)
+
+    def test_local_values_win_over_legacy(self):
+        branding.write_site_settings({"favicon_mode": "custom",
+                                      "title_prefix": "[LOCAL] "})
+        with patch("config_db.get_config_db",
+                   side_effect=AssertionError("本地非空不应读取旧版配置库")):
+            got = branding.read_site_settings()
+        self.assertEqual(got["favicon_mode"], "custom")
+        self.assertEqual(got["title_prefix"], "[LOCAL] ")
+
+    def test_non_default_path_skips_legacy_migration(self):
+        """测试/隔离注入路径不回退读真实配置库。"""
+        self.p2.stop()
+        with patch("config_db.get_config_db",
+                   side_effect=AssertionError("注入路径不应读取旧版配置库")):
+            self.assertEqual(branding.read_site_settings(), {})
+
+    def test_legacy_connection_failure_returns_empty(self):
+        with patch("config_db.get_config_db", side_effect=RuntimeError("db down")):
+            self.assertEqual(branding.read_site_settings(), {})
+
+    def test_legacy_missing_table_returns_empty(self):
+        conn = _LegacyConn(fail=True)
+        with patch("config_db.get_config_db", return_value=conn):
+            self.assertEqual(branding.read_site_settings(), {})
+        self.assertTrue(conn.closed)
+
+    def test_resolved_favicon_uses_migrated_legacy_color(self):
+        conn = _LegacyConn([
+            ("favicon_mode", "color"),
+            ("favicon_color", "#f0f0f0"),
+            ("title_prefix", ""),
+        ])
+        with patch("config_db.get_config_db", return_value=conn):
+            cfg = branding.get_site_branding()
+        self.assertEqual(cfg, {"mode": "color", "color": "#f0f0f0", "prefix": ""})
+        self.assertEqual(branding.resolve_favicon_bytes(),
+                         branding.build_color_favicon("#f0f0f0"))
+
+
 class TestSaveBrandSignal(BrandingSettingsMixin, BaseConfigTest):
     """保存成功信号 saved_brand=1（T80）：仅纯色保存生效才带标记。"""
 
@@ -635,6 +747,71 @@ class TestColorPickerRender(BrandingSettingsMixin, unittest.TestCase):
     def test_color_row_hidden_unless_color_mode(self):
         html = self._render("default", "")
         self.assertIn('id="row-color" style="display:none"', html)
+
+
+class TestBrandingCurrentPreview(BrandingSettingsMixin, unittest.TestCase):
+    """当前生效配置预览：默认展示当前图标、模式、标题前缀与标题示例。"""
+
+    def setUp(self):
+        super().setUp()
+        import tempfile
+        self.tmp = tempfile.mkdtemp(prefix="branding-preview-")
+        self.root_patcher = patch(
+            "branding.custom_favicon_root", return_value=self.tmp)
+        self.root_patcher.start()
+
+    def tearDown(self):
+        self.root_patcher.stop()
+        super().tearDown()
+
+    def _render(self, **kv):
+        self._swap_db(**kv)
+        return config._render_branding_section()
+
+    def test_default_mode_preview_shown_by_default(self):
+        html = self._render()
+        self.assertIn('id="branding-current"', html)
+        self.assertIn('id="branding-current-icon"', html)
+        self.assertIn('src="data:image/x-icon;base64,', html)
+        self.assertIn('当前生效配置', html)
+        self.assertIn('图标：默认（内置图标） · 标题前缀：未设置', html)
+        self.assertIn('<span id="branding-current-title">SqlReport</span>', html)
+
+    def test_color_mode_preview_reflects_saved_color_and_prefix(self):
+        html = self._render(favicon_mode="color", favicon_color="#FF0000",
+                            title_prefix="[DEV] ")
+        self.assertIn('图标：纯色生成（#FF0000） · 标题前缀：「[DEV] 」', html)
+        self.assertIn('<span id="branding-current-title">[DEV] SqlReport</span>', html)
+
+    def test_color_mode_invalid_color_preview_note(self):
+        html = self._render(favicon_mode="color", favicon_color="#GGG")
+        self.assertIn('图标：纯色生成（颜色无效，回退内置图标）', html)
+
+    def test_custom_mode_with_uploaded_image_preview(self):
+        branding.save_custom_favicon(_PNG_1PX)
+        html = self._render(favicon_mode="custom", title_prefix="[T] ")
+        self.assertIn('图标：自定义图片 · 标题前缀：「[T] 」', html)
+        self.assertIn('当前已上传自定义图片，不选择新文件将保留', html)
+        self.assertIn('src="data:image/png;base64,', html)
+        self.assertIn('var SAVED_CUSTOM_ICON = "data:image/png;base64,', html)
+
+    def test_custom_mode_without_image_falls_back_and_hints(self):
+        html = self._render(favicon_mode="custom")
+        self.assertIn('图标：自定义图片（尚未上传，回退内置图标）', html)
+        self.assertIn('当前尚未上传自定义图片', html)
+        self.assertIn('var SAVED_CUSTOM_ICON = "";', html)
+
+    def test_preview_escapes_prefix_html(self):
+        html = self._render(title_prefix='<b>x</b>')
+        self.assertNotIn('<b>x</b>SqlReport', html)
+        self.assertIn('&lt;b&gt;x&lt;/b&gt;SqlReport', html)
+
+    def test_live_preview_hooks_present(self):
+        html = self._render()
+        self.assertIn("window.brandingUpdatePreview = updatePreview", html)
+        self.assertIn("function buildColorIcon(v)", html)
+        self.assertIn("brandingUpdatePreview()", html)
+        self.assertIn("prefixInput.addEventListener('input', updatePreview)", html)
 
 
 if __name__ == "__main__":

@@ -85,16 +85,33 @@ def _run_dir(run_id: str, started_at: str = None) -> str:
     return os.path.join(root, _RUNS_DIR, date, run_id)
 
 
+def _is_safe_run_id(run_id) -> bool:
+    """run_id 只能作为单一路径段且不能含 glob 元字符（防路径穿越/通配删除）。"""
+    if not isinstance(run_id, str) or not run_id or run_id in (".", ".."):
+        return False
+    if "/" in run_id or "\\" in run_id or ".." in run_id:
+        return False
+    return not any(ch in run_id for ch in "*?[]")
+
+
 def _find_run_dir(run_id: str) -> str | None:
+    if not _is_safe_run_id(run_id):
+        return None
     root = get_storage_dir()
+    root_real = os.path.realpath(root)
     pattern = os.path.join(root, _RUNS_DIR, "*", run_id)
     matches = glob.glob(pattern)
-    if matches:
-        return matches[0]
-    # run_id 可能在写入 meta 前尚未带日期；按 run_id 前缀搜索兜底
-    pattern = os.path.join(root, _RUNS_DIR, "*", f"{run_id}*")
-    matches = sorted(glob.glob(pattern))
-    return matches[-1] if matches else None
+    if not matches:
+        # run_id 可能在写入 meta 前尚未带日期；按 run_id 前缀搜索兜底
+        pattern = os.path.join(root, _RUNS_DIR, "*", f"{run_id}*")
+        matches = sorted(glob.glob(pattern))
+    for match in reversed(matches):
+        if not os.path.isdir(match):
+            continue
+        real = os.path.realpath(match)
+        if real == root_real or real.startswith(root_real + os.sep):
+            return match
+    return None
 
 
 def create_run(meta: dict) -> dict:
@@ -281,7 +298,7 @@ def delete_runs(run_ids: list) -> dict:
     removed = skipped_running = missing = 0
     for raw in run_ids or []:
         rid = str(raw or "").strip()
-        if not rid or "/" in rid or "\\" in rid or ".." in rid:
+        if not _is_safe_run_id(rid):
             continue
         d = _find_run_dir(rid)
         if not d:

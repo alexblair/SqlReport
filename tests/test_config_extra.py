@@ -1049,6 +1049,7 @@ class TestBatchJsInteraction(BaseConfigTest):
         self.assertIn("function syncKeepaliveAhead()", self.body)
         self.assertIn("0 = 不触发保活", self.body)
         self.assertNotIn("0 = 不保活", self.body)
+        self.assertIn("提前量 &gt; 0 + 已关联启用中且未熔断的定时任务", self.body)
         self.assertNotIn("不改变</option>", self.body)
 
     def test_submit_batch_post_builds_hidden_form(self):
@@ -1419,7 +1420,7 @@ class TestReportFormSpanFull(unittest.TestCase):
         html = self._form_html()
         self.assertIn("提前量（秒）", html)
         self.assertIn("生效条件：已启用 Redis 缓存、缓存 TTL &gt; 0", html)
-        self.assertIn("已关联至少一个启用中的定时任务", html)
+        self.assertIn("提前量 &gt; 0、已关联至少一个启用中且未熔断的定时任务", html)
         self.assertIn("0 = 不触发保活（不会在到期后重建", html)
         self.assertIn("建议 ≥ 600 秒", html)
         self.assertNotIn("0 = 不保活", html)

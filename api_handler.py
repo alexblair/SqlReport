@@ -979,7 +979,8 @@ def _resolve_nested_filter(method: str, body: str,
     elif query_params:
         nf_list = query_params.get("nested_filter")
         if nf_list:
-            raw = urllib.parse.unquote(nf_list[0])
+            # query_params 已由 parse_qs 解码一次，不能再 unquote（会破坏值内字面 %XX）
+            raw = nf_list[0]
 
     if raw is None:
         return None

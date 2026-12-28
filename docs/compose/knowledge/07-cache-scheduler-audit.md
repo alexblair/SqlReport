@@ -32,6 +32,7 @@
 - **进程内 daemon 线程** + `ThreadPoolExecutor`；无外部调度器  
 - `get_scheduler_config`：`enable` 默认 false、`tick_seconds=10`、`workers=2`  
 - 生命周期：`start_scheduler_from_config` / `shutdown_scheduler` / `get_scheduler` / `trigger_manual`  
+- **全局停用语义（2026-12-28 文案对齐）**：`scheduler.enable=false` 不启动自动调度，页面横幅/副标题写明「不会自动执行，仍可手动立即执行」；`trigger_manual` 降级一次性 `ReportScheduler(workers=1)` 同步执行，成功 flash 为中性「任务已执行，结果见「上次结果」」  
 - 任务=DB 行：`upsert_schedule` + `schedule_reports`；管理页 `/config/scheduler`  
 - 任务类型（2026-12-24）：`task_type=quality` + `quality_rule_id` 复用同一调度循环，`_execute_schedule` 分支调用 `quality_check.execute_rule_sync`；不绑定报表、不要求 `schedule_reports`  
 - 类型：interval / daily（`compute_next_run`）  
@@ -45,7 +46,7 @@
 - **保活完整触发条件（2026-12-28 文案与代码对齐）**：`keepalive_enabled=1` + `keepalive_ahead_seconds>0` + 关联至少一个 `enabled=1` 且 `fail_count<MAX_FAIL_COUNT` 的定时任务 + `prefer_cache=1` + `cache_ttl_hours>0` + Redis 可用 + 快照剩余 TTL（按 `updated_at + ttl_hours*3600 - now` 估算）< ahead。`ahead=0` = **不触发保活**（并非「到期后重建」，到期后仍由首次请求自然 miss 重建）；建议 ahead ≥ 600 秒以免错过 300 秒扫描节拍。单报表编辑页勾选保活时 ahead=0 自动补 600；批量 `POST /config/reports/batch-cache` 支持 `keepalive_switch` / `modify_keepalive_ahead` / `keepalive_ahead_seconds` → `config_db.batch_update_report_keepalive`（不改即保持原值；启用保活自动写入默认 600 秒）
 - 静态超期扫描 tick：`_STATIC_SWEEP_INTERVAL_SECONDS=300`，`_maybe_run_static_cache_sweep` → `run_static_cache_sweep`；删超期静态文件让 NGINX 回源触发惰性重建（与保活「覆盖写回、延寿」互补）；`log_type=scheduler`、`action=expire_static_cache`
 - 审计：`log_type=scheduler`；任务级开关默认关  
-- 质量检测（2026-12-24）：`quality_check` 按语句/子表计时；主动检测用全新连接、不读写缓存、事务回滚（不设 SESSION READ ONLY，防 1792 误杀会话语句），含 `write` 语句报表整份跳过不执行；写报表在 `execute_report` 真实用户执行时逐语句记录（`force_rebuild`/预览不记）；运行先写全部 `pending` 明细，详情页轮询 `/quality/run/status` 局部更新并保留展开态，完成后显示「本次检测已完成」；结果 JSON 文件存 `quality-results/`，`retention_days` 自动/手动清理  
+- 质量检测（2026-12-24）：`quality_check` 按语句/子表计时；主动检测用全新连接、不读写缓存、事务回滚（不设 SESSION READ ONLY，防 1792 误杀会话语句），含 `write` 语句报表整份跳过不执行；写报表在 `execute_report` 真实用户执行时逐语句记录（`force_rebuild`/预览不记）；运行先写全部 `pending` 明细，详情页轮询 `/quality/run/status` 局部更新并保留展开态，完成后显示「本次检测已完成」；结果 JSON 文件存 `quality-results/`，`retention_days` 自动/手动清理；`quality_store` 只接受单一路径段且不含 glob 元字符的 `run_id`（防路径穿越/通配删除）；设置表单 min/max 与 `update_quality_settings` 校验一致，清理默认回显 `retention_days` 原值（0→清理全部历史数据，按钮随输入动态更新）  
 - **任务永久停摆**（曾：`_run_schedule` 的取连接在 `try:` **之外**，抛异常时 `finally` 不执行 → `sid` 永留 `_running` → 每轮 `run_tick` 都 `continue` 跳过且无告警；B4-2 修，取连接移入 try + `conn=None` 判空关闭）  
 - worker **自建配置库连接**  
 - 页面 `refresh_cache`：主动失效 L1/Redis/该报表静态 API（与保活先算后换不同）
@@ -62,7 +63,7 @@
 
 类型：`operation | web_access | api | scheduler | cors`（见 02 卷）。其中 `cors` 为 CORS 拦截诊断日志，仅在 API 请求携带 `Origin` 且端点 CORS 策略未放行时记录（来源域名/IP/原因），通过请求不记录。  
 keyword 共用 `parse_filter_expr`（字段：`action OR entity_name OR http_path OR session_user`）。  
-路径：`app_config.audit_db.path` 默认 `audit.db`；`retention_days` 0=永久。  
+路径：`audit_db` 统一走 `app_config.get_audit_db_config`（默认 `audit.db`，类型异常安全回退；`retention_days` 0=永久）。  
 页面入口：`audit_page.handle_audit_request`（每次先轮转；POST clean；GET export=csv / 分页）。
 
 ## 三层数据流

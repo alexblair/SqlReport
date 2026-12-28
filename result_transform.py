@@ -373,18 +373,22 @@ def _coerce_temporal(s):
 
 
 def _temporal_cmp(left, right):
-    """比较两个 temporal（date/datetime），返回 -1/0/1。date 与 datetime 混比时按午夜归一。"""
-    if isinstance(left, datetime.datetime) and isinstance(right, datetime.datetime):
-        return (left > right) - (left < right)
-    if isinstance(left, datetime.date) and isinstance(right, datetime.date):
-        # 两者都不是 datetime（纯 date）
-        if not isinstance(left, datetime.datetime) and not isinstance(right, datetime.datetime):
-            return (left > right) - (left < right)
-    # 混比：date 视为当日 00:00:00
+    """比较两个 temporal（date/datetime），返回 -1/0/1。
+
+    date 与 datetime 混比时按当日 00:00:00 归一；带时区与不带时区的
+    datetime 混比时忽略时区按墙上时间比较（避免 Python 抛 TypeError）。
+    """
     if isinstance(left, datetime.date) and not isinstance(left, datetime.datetime):
         left = datetime.datetime(left.year, left.month, left.day)
     if isinstance(right, datetime.date) and not isinstance(right, datetime.datetime):
         right = datetime.datetime(right.year, right.month, right.day)
+    left_aware = left.tzinfo is not None and left.utcoffset() is not None
+    right_aware = right.tzinfo is not None and right.utcoffset() is not None
+    if left_aware != right_aware:
+        if left_aware:
+            left = left.replace(tzinfo=None)
+        else:
+            right = right.replace(tzinfo=None)
     return (left > right) - (left < right)
 
 
@@ -562,21 +566,29 @@ def resolve_expression(value):
     if m:
         return m.group(1)
 
-    m = re.match(r"date_add\(\s*(.+?)\s*,\s*(-?\d+)\s*,\s*(\w+)\s*\)", s)
+    # 单位允许单/双引号包裹（前端帮助示例与日期表单统一输出 'day'/'month'/'year'），
+    # 也兼容不带引号的写法。
+    m = re.match(
+        r"date_add\(\s*(.+?)\s*,\s*(-?\d+)\s*,\s*['\"]?([A-Za-z]+)['\"]?\s*\)", s)
     if m:
         base = _parse_date_base(m.group(1))
+        if base is None:
+            return value
         return _shift_date(base, int(m.group(2)), m.group(3)).isoformat()
 
-    m = re.match(r"date_sub\(\s*(.+?)\s*,\s*(-?\d+)\s*,\s*(\w+)\s*\)", s)
+    m = re.match(
+        r"date_sub\(\s*(.+?)\s*,\s*(-?\d+)\s*,\s*['\"]?([A-Za-z]+)['\"]?\s*\)", s)
     if m:
         base = _parse_date_base(m.group(1))
+        if base is None:
+            return value
         return _shift_date(base, -int(m.group(2)), m.group(3)).isoformat()
 
     return value  # 字面量或无法识别，原样返回
 
 
 def _parse_date_base(base):
-    """解析 date_add/date_sub 的 base 参数 → date。"""
+    """解析 date_add/date_sub 的 base 参数 → date；无法解析返回 None。"""
     base = base.strip().strip("'\"").strip()
     if base in ("now()", "today()"):
         return datetime.date.today()
@@ -584,16 +596,16 @@ def _parse_date_base(base):
         return datetime.date.today() - datetime.timedelta(days=1)
     if base == "tomorrow()":
         return datetime.date.today() + datetime.timedelta(days=1)
-    m = re.match(r"date\(\s*'(\d{4}-\d{2}-\d{2})'\s*\)", base)
+    m = re.match(r"date\(\s*['\"](\d{4}-\d{2}-\d{2})['\"]\s*\)", base)
     if m:
         try:
             return datetime.date.fromisoformat(m.group(1))
         except ValueError:
-            pass
+            return None
     try:
         return datetime.date.fromisoformat(base)
     except ValueError:
-        return datetime.date.today()
+        return None
 
 
 def _shift_date(d, n, unit):
@@ -610,7 +622,9 @@ def _shift_date(d, n, unit):
         last = calendar.monthrange(y, m)[1]
         return d.replace(year=y, month=m, day=min(d.day, last))
     if unit == "year":
-        return d.replace(year=d.year + n)
+        y = d.year + n
+        last = calendar.monthrange(y, d.month)[1]
+        return d.replace(year=y, day=min(d.day, last))
     return d
 
 

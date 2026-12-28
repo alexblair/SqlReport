@@ -33,10 +33,8 @@ def get_audit_db_path() -> str:
 
 
 def _get_audit_db_path() -> str:
-    """从 app_config 获取 audit.db 路径，默认为 audit.db。"""
-    from app_config import get_config
-    cfg = get_config().get("audit_db", {})
-    return cfg.get("path", "audit.db")
+    """从 app_config 获取 audit.db 路径，默认为 audit.db（与公开接口同源）。"""
+    return get_audit_db_path()
 
 
 def _connect_audit_db() -> sqlite3.Connection:

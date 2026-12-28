@@ -29,7 +29,8 @@ class TestAssetsByteIdentical(unittest.TestCase):
         # 视口工作区）新增样式并调整 .table-wrap 兜底限高，按现行资产重算。
         # 2026-12-28 批量操作条方案A（.batch-group/.batch-cache-group 分组与
         # 数字框窄宽）新增样式，按现行资产重算。
-        "_COMMON_CSS": ("d57d1267f066a369", 107221),
+        # 2026-12-28 站点标识当前配置预览（.branding-current*）新增样式，按现行资产重算。
+        "_COMMON_CSS": ("8a7e09ed07b2d05c", 107736),
         # 2026-12-24 报表规则预设：applyRulesJson 处理 rules.result 切子表格（+202B）。
         "_COMMON_JS": ("b69f15793d656892", 37805),
         "_MD_CSS": ("c352588586b20dc3", 2492),
@@ -63,7 +64,7 @@ class TestAssetsByteIdentical(unittest.TestCase):
         import render
         self.assertEqual(
             render.content_hash8(render._COMMON_CSS + "\n;;;\n" + render._COMMON_JS),
-            "b608d1d7")
+            "b055e188")
 
     def test_ui_assets_exists_and_render_reexports(self):
         """外移后 render 必须继续导出这些名字（config/report 从 render 导入）。"""

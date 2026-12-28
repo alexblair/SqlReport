@@ -82,6 +82,22 @@ class TestQualityStore(BaseConfigTest):
         self.assertIsNotNone(quality_store.get_run(running[0]["run_id"]))
         # 非法路径不处理
         self.assertEqual(quality_store.delete_runs(["../etc"])["removed"], 0)
+        # glob 元字符不得匹配并误删真实记录
+        self.assertEqual(quality_store.delete_runs(["*"])["removed"], 0)
+        self.assertEqual(quality_store.delete_runs(["?"])["removed"], 0)
+        self.assertIsNotNone(quality_store.get_run(running[0]["run_id"]))
+
+    def test_get_run_rejects_path_traversal(self):
+        # 在 runs 目录外放一个伪造 run，禁止通过 ../../ 读取
+        outside = os.path.join(self.tmp.name, "target")
+        os.makedirs(outside)
+        with open(os.path.join(outside, "meta.json"), "w") as f:
+            f.write('{"run_id": "target"}')
+        with open(os.path.join(outside, "results.json"), "w") as f:
+            f.write("[]")
+        self.assertIsNone(quality_store.get_run("../../target"))
+        self.assertIsNone(quality_store._find_run_dir("*"))
+        self.assertIsNone(quality_store._find_run_dir("?"))
 
     def test_mark_interrupted_and_cleanup(self):
         doc = quality_store.create_run({"total_reports": 0})
@@ -340,6 +356,21 @@ class TestQualityCheck(BaseReportTest):
         settings_html = quality_page.render_quality_page(self.conn, tab="settings")
         self.assertIn('min="0"', settings_html)
         self.assertIn("0 = 清理全部历史数据", settings_html)
+        self.assertIn('name="connect_slow_ms" value="1000" min="1" max="86400000"',
+                      settings_html)
+        self.assertIn('name="max_concurrency" value="1" min="1" max="16"',
+                      settings_html)
+        self.assertIn('name="retention_days" value="90" min="0" max="36500"',
+                      settings_html)
+        self.assertIn("清理 90 天前数据", settings_html)
+        self.assertIn("syncQualityCleanupBtn(this.form)", settings_html)
+        # 配置保留天数为 0（永久）时回显真实值 0，不误显示默认 90
+        db.update_quality_settings(self.conn, {"retention_days": 0})
+        zero_html = quality_page.render_quality_page(self.conn, tab="settings")
+        self.assertIn('name="retention_days" value="0" min="0" max="36500"',
+                      zero_html)
+        self.assertIn("清理全部历史数据", zero_html)
+        self.assertNotIn("清理 90 天前数据", zero_html)
         form_html = quality_page.render_rule_form_page(self.conn)
         self.assertIn("新建检测规则", form_html)
         self.assertIn("自动排除", form_html)

@@ -121,6 +121,22 @@ class TestSmartScalarNativeTypes(unittest.TestCase):
             '"2026-01-02 03:04:05"')
 
 
+class TestSmartDecimalTrailingZeros(unittest.TestCase):
+    """Decimal 裸输出只去小数尾零，不得误删整数部分的 0。"""
+
+    def test_integer_trailing_zeros_kept(self):
+        for flags in (F_DECIMAL, F_THOUSAND, 7):
+            self.assertEqual(
+                app_config.serialize_smart_quotes(Decimal("1000"), flags=flags),
+                "1000")
+            self.assertEqual(
+                app_config.serialize_smart_quotes(Decimal("1000.50"), flags=flags),
+                "1000.5")
+            self.assertEqual(
+                app_config.serialize_smart_quotes(Decimal("0.0100"), flags=flags),
+                "0.01")
+
+
 class TestSmartMutualExclusion(unittest.TestCase):
     """3 特征互斥：每个值至多命中一项；未勾选的形态保持带引号。"""
 

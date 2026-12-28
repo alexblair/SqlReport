@@ -89,7 +89,7 @@ def render_scheduler_page(conn, flash: str = None, edit_id: int = None) -> str:
             + flash_html
             + '<div class="page-head"><div><h1>定时任务</h1>'
             + '<div class="sub">列表为主 · 新建/编辑进入独立表单页；'
-            + '全局停用时仅展示不执行</div></div><div class="actions">'
+            + '全局停用时不会自动执行，仍可手动「立即执行」</div></div><div class="actions">'
             + '<a class="btn btn-primary" href="/config/scheduler/new">+ 新建任务</a>'
             + '</div></div>'
             + build_scheduler_page_html(schedules, scheduler_enabled)
@@ -104,7 +104,7 @@ def handle_scheduler_run(conn, schedule_id: int, session_user=None) -> tuple[int
     """手动触发任务立即执行（B6：绕过熔断与 enabled；B21：全局停用降级）。"""
     import scheduler as _scheduler
     if _scheduler.trigger_manual(schedule_id, session_user=session_user):
-        return 302, _scheduler_flash_url("任务已触发执行完成")
+        return 302, _scheduler_flash_url("任务已执行，结果见「上次结果」")
     return 302, _scheduler_flash_url("错误: 任务不存在")
 
 

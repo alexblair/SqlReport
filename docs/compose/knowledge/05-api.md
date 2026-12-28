@@ -51,7 +51,7 @@ Key 格式：`sk-` + `token_urlsafe(32)`。
 | 端点预设 | filters/sorts/nested_filter/row_limit/columns/output_format… |
 | POST body | filters/sorts/page/page_size/limit/columns/format |
 | GET query | page/page_size/limit/format/columns |
-| 请求 nested_filter | **优先于**预设 |
+| 请求 nested_filter | **优先于**预设；GET `query_params` 已由 `parse_qs` 解码一次，不得再 `unquote` |
 
 - `fetch_all`：端点 `allow_fetch_all=0` 时忽略；开启页大小 `10**9`，`full:true`
 - `refresh=1`：绕过 L1/L2 直查 MySQL

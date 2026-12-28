@@ -423,10 +423,15 @@ def _smart_scalar(val, flags) -> str:
 
 
 def _smart_decimal_text(val: Decimal) -> str:
-    """Decimal → 不带引号的数值文本（format(f) 全小数形式，无科学计数法）。"""
+    """Decimal → 不带引号的数值文本（format(f) 全小数形式，无科学计数法）。
+
+    仅去除小数部分末尾的 0，整数部分的 0 必须保留（1000 → "1000"）。
+    """
     if val == 0:
         return "0"
-    s = format(val, "f").rstrip("0").rstrip(".")
+    s = format(val, "f")
+    if "." in s:
+        s = s.rstrip("0").rstrip(".")
     if s == "-0" or s == "":
         return "0"
     return s
@@ -611,9 +616,12 @@ def get_audit_db_config() -> dict:
     retention_days: 保留天数（0 = 永久保存）。
     缺失时返回默认值 {"path": "audit.db", "retention_days": 0}。
     """
-    cfg = get_config().get("audit_db", {})
-    retention = int(cfg.get("retention_days", 0))
+    cfg = get_config().get("audit_db", {}) or {}
+    if not isinstance(cfg, dict):
+        cfg = {}
+    retention = safe_int(cfg.get("retention_days", 0), 0)
+    path = cfg.get("path", "audit.db") or "audit.db"
     return {
-        "path": str(cfg.get("path", "audit.db")),
+        "path": str(path),
         "retention_days": max(0, retention),
     }

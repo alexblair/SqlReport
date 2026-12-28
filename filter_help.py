@@ -378,7 +378,11 @@ function nfHelpShift(d, n, unit){
     var last = new Date(y, m + 1, 0).getDate();
     return new Date(y, m, Math.min(d.getDate(), last));
   }
-  if (unit === 'year') return new Date(d.getFullYear() + n, d.getMonth(), d.getDate());
+  if (unit === 'year') {
+    var y = d.getFullYear() + n;
+    var last = new Date(y, d.getMonth() + 1, 0).getDate();
+    return new Date(y, d.getMonth(), Math.min(d.getDate(), last));
+  }
   return d;
 }
 function nfHelpParseBase(raw){

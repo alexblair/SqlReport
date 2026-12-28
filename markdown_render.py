@@ -238,7 +238,10 @@ class _Sanitizer(html.parser.HTMLParser):
             if value is None:
                 parts.append(f" {name}")
             else:
-                parts.append(f' {name}="{value}"')
+                # 属性值必须 HTML 转义：HTMLParser 已解码实体，原始引号若直接拼回
+                # 可闭合属性并注入 onclick 等任意属性（白名单被绕过）。
+                escaped = html_mod.escape(value, quote=True)
+                parts.append(f' {name}="{escaped}"')
         parts.append(">")
         self._out.append("".join(parts))
 

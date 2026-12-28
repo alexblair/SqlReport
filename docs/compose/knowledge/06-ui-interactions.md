@@ -7,12 +7,12 @@
 - **设计令牌唯一来源 = `render.py` 的 `_BASE_CSS: :root`**（色板/字阶/4px 间距/圆角/阴影/焦点圈）。页面与分卷**不得另起颜色、间距**；一律走 class/令牌，`style="…"` 只允许 display/visibility/gap/flex/align/text-align/overflow 等行为声明。
 - 视觉只在两层：`render._BASE_CSS`（令牌+基座+登录页）+ `render._COMMON_CSS`（页壳/组件/页面级规则），字面量外移到 `ui_assets.py`（B9-1），`render._X` 为兼容名；页面级补丁均为空常量，局部样式走 `render_page_header(extra_css=...)`，**不要改 `_COMMON_CSS`**。
 - **公共 CSS/JS 内容 hash 版本锁**：`ensure_common_assets()` 写 `static/vendor/self@{sha8}/common.css|js`（hash=`sha256(CSS+"\n;;;"+JS)`前8位），`/static/vendor/` 直出 + `immutable`；外链 URL 缓存于 `_COMMON_ASSET_URLS`，改资产后须**重启服务再验**。
-- **`render.py` 有模块级 `logger`**（`logging.getLogger(__name__)`）：`_get_common_asset_urls` 写盘失败必须 `logger.exception` 留痕——失败会把 `("", "")` 哨兵**永久缓存**，之后每页内联约 100KB 且永不重试（曾静默无信号，B6-5）。**禁止**在模块级调 `basicConfig`（`setup_logging` 之前 render 就可能被 import）。
+- **`render.py` 有模块级 `logger`**（`logging.getLogger(__name__)`）：`_get_common_asset_urls` 写盘失败必须 `logger.exception` 留痕——失败会把 `("", "")` 哨兵**永久缓存**，之后每页内联约 100KB 且永不重试（B6-5）。**禁止**模块级 `basicConfig`（`setup_logging` 前 render 可能已 import）。
 - **HTML 响应必须 `Cache-Control: no-store`**：页脚脚本内联在 HTML 里，不设禁缓存时用户标签页可能长期执行旧脚本（症状「修复上线了但用户那儿还是坏的」）。
 - **`_escape` 只有一份**（`render._escape`，`config` 直接 import 复用，B7-2）：它先 `format_cell` 再 `escape` → `Decimal` 不会显示成科学计数法。**不得**在别处另写 `html.escape(str(v))`。
-- **JS 上下文一律走 `render.js_arg(x)`**（= `_escape(_js_str(x))` 单点原语）：内联 `on*="..."` 的值只过 `_escape` 时，`&#x27;` 会被浏览器解析属性时解码回 `'`，JS 字面量断裂 → 处理器变 `null` → **破坏性表单直接提交**。门禁 `TestInlineHandlerArgEscaping` 强制，RED-GREEN 已自证（`gate_redproof.py` 第 8 条）。
+- **JS 上下文一律走 `render.js_arg(x)`**（= `_escape(_js_str(x))`）：只过 `_escape` 时 `&#x27;` 被浏览器解码回 `'` 致 JS 断裂、处理器 `null` → 破坏性表单直提交。门禁 `TestInlineHandlerArgEscaping`。
 - **`<option>` 里的层级缩进必须用全角 `\u3000`**（B7-3 / D4）：半角空格会被 HTML 折叠 → 缩进不可见。每级 1 个全角。
-- 术语：全部用户可感知文字简体中文；术语表见 `docs/compose/spec/ui-redesign-visual-spec.md` §5（UI v2 未重定术语，该节继续有效；prefer_cache/Redis 快照等实现词禁止直出 UI）。
+- 术语：用户可感知文字全简体中文；术语表见 `docs/compose/spec/ui-redesign-visual-spec.md` §5（UI v2 未重定术语；实现词 prefer_cache/Redis 快照禁止直出 UI）。
 
 ## 统一 UI 体系（必须复用）
 
@@ -20,6 +20,7 @@
 - 报表页不再内联 `_COMMON_JS`：页面胶水经 `render_page_footer(extra_js=...)` defer 追加（`report._FOOTER_GLUE`：字段/排序面板、导出对话框、触屏筛选、`openPanel`/`gotoTab` 等）。
 - 交互初始化统一走 `initPage()` / `initReportPage()`（DOMContentLoaded 与每次无刷新换页后重跑，**须幂等**）；页面级脚本一律用 `onReady(fn)`，不用裸 `DOMContentLoaded`。
 - 危险操作统一 `confirm`（文案模板：动词 + 对象 + 影响范围）；品牌统一 **SqlReport**（branding 前缀仍只改 `<title>`）。
+- 文案对齐真实逻辑：全量输出 confirm 仅初始关→提交勾才弹；质量清理按钮随天数显「全部/N 天前」；定时停用仍可手动执行；保活提示含提前量>0 且未熔断；站点标识默认预览当前图标/标题并随表单更新。
 - **切换上下文类操作（如 API 关联报表）**：`confirm` 写明会丢失的配置 + 未保存不落库 → GET 重载初始化；**切换动作禁止写库**，保存才落盘（详见 05 卷「管理 UI」）。
 - 测试把 vendor 根重定向临时目录（`tests/_bootstrap.py`），勿断言真实 `static/vendor/self@*` 路径。
 - **嵌套条件行**：复制行深拷贝追加同组末尾、值帮助见 03 卷、空规则应用=无操作（E2E 见 `scripts/ui-v2/e2e/`）。
@@ -46,7 +47,7 @@
 - `tests/test_ui_tokens.py`：令牌齐备、20+ 组前景/背景对比度 ≥4.5:1、页面级补丁为空、渲染产物无表现性内联样式、JS 实际切换的类有元素级 display 规则、内联 JS 语法（`node --check`）、换页重初始化与 init 注册契约。**改 CSS 后必须先跑它。**
 - `tests/test_render.py`：HTML 结构用例（分类树 `.cat-children`/`.kids` 等 class 契约）。
 - `tests/htmlcheck.py`：无嵌套 form + 标签平衡（**允许 SVG 图形元素自闭合**，`_SVG_SELF_CLOSING_OK`）；主表单含 submit 与保存/保存并关闭；API Key 区不得入主 form span。
-- **新门禁必须做 RED-GREEN 自证**：`venv/bin/python tests/bug_hunt/gate_redproof.py`——把历史缺陷打回，门禁必失败（RED）；还原后必通过（GREEN），全绿才算门禁有效。
+- **新门禁须 RED-GREEN 自证**：`tests/bug_hunt/gate_redproof.py` 打回缺陷必 RED、还原必 GREEN。
 
 ## 交互改动验收（硬性 #17）
 

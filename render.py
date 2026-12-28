@@ -4457,7 +4457,7 @@ def build_category_section_html(cat_reports, unclassified_reports, all_cats,
       <button type="button" class="btn btn-info btn-sm"
         onclick="batchUpdateCache()">应用缓存设置</button>
     </span>
-    <span class="batch-hint">保活需「启用缓存 + TTL &gt; 0 + 已关联启用中定时任务」；扫描每 5 分钟一次，提前量建议 ≥ 600 秒</span>
+    <span class="batch-hint">保活需「启用缓存 + TTL &gt; 0 + 提前量 &gt; 0 + 已关联启用中且未熔断的定时任务」；扫描每 5 分钟一次，提前量建议 ≥ 600 秒</span>
   </span>
   <span class="batch-group">
     <button type="button" class="btn btn-info btn-sm"
@@ -5951,7 +5951,7 @@ def render_audit_page(
       document.querySelector('input[name="date_to"]').value=dateTo;
     }
     function confirmClean() {
-      if(!confirm('确定要删除当前筛选条件下的所有审计日志吗？此操作不可恢复。')) return;
+      if(!confirm('确定要删除当前筛选条件下的所有审计日志吗？未设置筛选条件时将删除全部日志，此操作不可恢复。')) return;
       var form=document.querySelector('.audit-filters form');
       var input=document.createElement('input');
       input.type='hidden';input.name='action';input.value='clean';
@@ -5979,7 +5979,7 @@ def render_audit_page(
     )
 
     if message:
-        html += build_flash_html(message, is_error="成功" not in message)
+        html += build_flash_html(message, is_error=not message.startswith("清理成功"))
 
     size_info = ""
     if db_size > 0:
@@ -5998,7 +5998,7 @@ def render_audit_page(
   </div>
   <div class="actions">
     <a href="/audit?{export_qs}" class="btn btn-secondary">导出 CSV</a>
-    <button type="button" class="btn btn-danger" onclick="confirmClean()">清理过期</button>
+    <button type="button" class="btn btn-danger" onclick="confirmClean()">清理当前筛选</button>
   </div>
 </div>
 <div class="audit-filters filterbar">
@@ -6221,7 +6221,7 @@ def build_scheduler_page_html(schedules: list, scheduler_enabled: bool) -> str:
         banner = ('<div class="flash-warn" style="padding:10px 14px;'
                   'border-radius:8px;margin-bottom:12px">'
                   '⛔ 定时调度全局已停用（app_config.json → scheduler.enable=false），'
-                  '以下配置仅展示，不会自动执行</div>')
+                  '以下配置不会自动执行，仍可手动「立即执行」</div>')
     rows = ""
     for s in schedules:
         sid = s["id"]

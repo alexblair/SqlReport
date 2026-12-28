@@ -206,7 +206,8 @@ def load_custom_favicon(root: str = None) -> bytes | None:
 # ---------------------------------------------------------------------------
 
 # 实例本地存储路径（模块级变量供测试注入临时文件）
-_SITE_DB_PATH = "config.db"
+_DEFAULT_SITE_DB_PATH = "config.db"
+_SITE_DB_PATH = _DEFAULT_SITE_DB_PATH
 
 _SITE_SETTINGS_DDL = """CREATE TABLE IF NOT EXISTS site_settings (
     key   TEXT PRIMARY KEY,
@@ -228,18 +229,89 @@ def _site_conn(path=None):
     return conn
 
 
-def read_site_settings(path=None) -> dict:
-    """读取全部站点标识配置 {key: value}；任何异常回退空配置（全默认）。"""
+def _read_legacy_site_settings() -> dict:
+    """读取旧版配置库（MySQL/SQLite）的 site_settings 表（仅首次迁移用）。
+
+    2026-08-24 起站点标识改存实例本地 SQLite；旧部署配置库里的
+    site_settings 历史数据仍有效，在本地库为空时一次性迁移过来。
+    任何连接/查询异常都回退空配置，不影响页面与 favicon 回退默认。
+    """
     try:
-        conn = _site_conn(path)
+        import config_db
+        conn = config_db.get_config_db()
+    except Exception:
+        return {}
+    rows = []
+    cur = None
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT `key`, value FROM site_settings")
+        rows = cur.fetchall() or []
+    except Exception:
+        rows = []
+    finally:
+        if cur is not None:
+            try:
+                cur.close()
+            except Exception:
+                pass
+        try:
+            conn.close()
+        except Exception:
+            pass
+    out = {}
+    for row in rows:
+        try:
+            key, value = row[0], row[1]
+        except Exception:
+            continue
+        if key in SITE_SETTING_KEYS and value is not None:
+            out[key] = str(value)
+    return out
+
+
+def read_site_settings(path=None) -> dict:
+    """读取全部站点标识配置 {key: value}；实例本地库不可用回退空配置。
+
+    实例本地库为空且使用默认实例库路径时，一次性迁移旧版配置库
+    site_settings（MySQL 历史配置），迁移后以本地库为准，多部署互不串扰。
+    """
+    target = path or _SITE_DB_PATH
+    result = {}
+    try:
+        conn = _site_conn(target)
         try:
             rows = conn.execute(
                 "SELECT key, value FROM site_settings").fetchall()
         finally:
             conn.close()
+        for row in rows:
+            try:
+                key, value = row[0], row[1]
+            except Exception:
+                continue
+            if key in SITE_SETTING_KEYS and value is not None:
+                result[key] = value
     except Exception:
-        return {}
-    return {r[0]: r[1] for r in rows}
+        if not (path is None and target == _DEFAULT_SITE_DB_PATH):
+            return {}
+        # 新部署本地库可能尚未建表（或文件为空）：继续尝试旧版配置迁移
+        try:
+            probe = _site_conn(target)
+            probe.close()
+        except Exception:
+            return {}
+    if result:
+        return result
+    if path is None and target == _DEFAULT_SITE_DB_PATH:
+        legacy = _read_legacy_site_settings()
+        if legacy:
+            try:
+                write_site_settings(legacy)
+            except Exception:
+                pass
+            return legacy
+    return result
 
 
 def write_site_settings(values: dict, path=None) -> None:

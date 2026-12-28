@@ -167,6 +167,17 @@ class TestRenderMarkdownInputs(unittest.TestCase):
     def test_markdown_special_chars_entity_safe(self):
         self.assertIn("&lt;script&gt;", render_markdown("&lt;script&gt;"))
 
+    def test_attr_value_quote_escaped_no_event_injection(self):
+        """属性值内的引号必须转义：HTMLParser 解码实体后不能再拼回原始引号。"""
+        out = render_markdown(
+            '<span class="a&quot; onclick=&quot;alert(1)">x</span>')
+        self.assertNotIn(' onclick="', out)
+        self.assertIn("&quot;", out)
+        out2 = render_markdown(
+            '<a href="https://x&quot; onclick=&quot;alert(1)">x</a>')
+        self.assertNotIn(' onclick="', out2)
+        self.assertIn("&quot;", out2)
+
 
 class TestMermaidDetection(unittest.TestCase):
     """矩阵 M2：contains_mermaid / extract_mermaid_blocks 判定"""

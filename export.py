@@ -605,7 +605,7 @@ def handle_export(conn, query: str,
     use_custom_cols = qs.get("use_custom_cols", [None])[0] == "1"
     cols_raw = qs.get("cols", [])
     if use_custom_cols and cols_raw and cols_raw[0]:
-        custom_columns = [urllib.parse.unquote(c) for c in cols_raw[0].split(",")]
+        custom_columns = cols_raw[0].split(",")
 
     # 解析导出选项
     export_format = "csv"

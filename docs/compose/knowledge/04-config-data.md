@@ -58,7 +58,7 @@ POST form → config.handle_* / handle_request
 - 池测试：`POST /config/pools/test` 不落库；**密码留空=沿用**
 - memo/description：fetch POST preview（`needs_db=False`）
 - 改用户密码/名 → `remove_sessions_for_user`；**禁止删当前登录用户**
-- 池质量阈值（2026-12-24）：`/config/pools` 表单「使用全局默认值 / 自定义值」；默认动态读 `quality_settings`，切回默认只改 `quality_use_default=1`；旧库缺列时默认模式跳过写回（测试兼容）。「检测连接耗时」走 `POST /config/pools/test-latency`（连续 3 次新建连接、不查询，返回最短/平均耗时，AJAX JSON），供调整连接慢阈值参考。质量运行记录支持勾选/全选/全不选/批量删除（`POST /quality/runs/delete`，`quality_store.delete_runs`，运行中跳过）；创建运行即预写全部报表 `pending` 明细，逐项更新为 `running`/结果，`GET /quality/run/status` 提供局部刷新 JSON；运行 meta 保存 `source_report_id`，运行详情提供返回原报表、显式「重新检测」与质量检测入口；报表页「质量检测」为 GET 链接进入 `/quality/report?id=N`（只读查看最近结果/历史，不自动触发检测），仅显式点击「开始检测/重新检测」才 POST `/quality/run`；单报表发起的运行记录 `source_report_id`，运行详情保留「返回报表」入口与面包屑；清理历史数据输入 0=全部删除（负数拒绝），自动清理仍仅在 `retention_days>0` 时触发
+- 池质量阈值（2026-12-24）：`/config/pools` 表单「使用全局默认值 / 自定义值」；默认动态读 `quality_settings`，切回默认只改 `quality_use_default=1`；旧库缺列时默认模式跳过写回（测试兼容）。「检测连接耗时」走 `POST /config/pools/test-latency`（连续 3 次新建连接、不查询，返回最短/平均耗时，AJAX JSON），供调整连接慢阈值参考。质量运行记录支持勾选/全选/全不选/批量删除（`POST /quality/runs/delete`，`quality_store.delete_runs`，运行中跳过）；创建运行即预写全部报表 `pending` 明细，逐项更新为 `running`/结果，`GET /quality/run/status` 提供局部刷新 JSON；运行 meta 保存 `source_report_id`，运行详情提供返回原报表、显式「重新检测」与质量检测入口；报表页「质量检测」为 GET 链接进入 `/quality/report?id=N`（只读查看最近结果/历史，不自动触发检测），仅显式点击「开始检测/重新检测」才 POST `/quality/run`；单报表发起的运行记录 `source_report_id`，运行详情保留「返回报表」入口与面包屑；清理历史数据输入 0=全部删除（负数拒绝），自动清理仍仅在 `retention_days>0` 时触发；检测设置各字段 min/max 与 `update_quality_settings` 校验一致，清理默认回显 `retention_days` 原值（0 显示「清理全部历史数据」，按钮随输入动态更新）
 - 复制报表**不继承**调度绑定
 - 含写 SQL 才显示 `allow_write`；新建默认 0
 - checkbox：hidden 0 + checkbox 1，取最后值
@@ -80,7 +80,7 @@ POST form → config.handle_* / handle_request
 
 ## branding / file_permissions
 
-- **branding**：实例本地 `config.db.site_settings` + `branding/favicon.img`；**不进 MySQL 配置库**；保存后必须 `invalidate_site_branding_cache`；颜色须带 `#`；图 ≤256KB PNG/ICO
+- **branding**：实例本地 `config.db.site_settings` + `branding/favicon.img`；**不进 MySQL 配置库**；保存后必须 `invalidate_site_branding_cache`；颜色须带 `#`；图 ≤256KB PNG/ICO；配置页默认展示当前生效图标/模式/标题前缀与标题示例（data URI 内嵌），模式/颜色/上传/前缀改动由前端实时预览；旧版配置库（MySQL/SQLite）`site_settings` 仅在默认实例库为空时首次迁移并落本地（测试/临时注入路径不迁移），之后以本地为准
 - **file_permissions**：仅 `{static_cache.dir}/api`；非 root 关闭；**不跟 symlink**；apply 只 warning；默认 dir 0755 / file 0644
 
 ## 预设导入（DEBUG）

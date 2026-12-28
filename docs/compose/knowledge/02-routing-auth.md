@@ -86,6 +86,7 @@ preview 路由 `conn=None`——config 不能假设总有连接。
 - keyword 经 `parse_filter_expr` → LIKE，字段：`action OR entity_name OR http_path OR session_user`  
 - 失败一律 warning 不阻断业务  
 - 每次进 `/audit` 前 `_rotate_expired`；`retention_days<=0` 不清理  
+- 页面「清理当前筛选」= `delete_audit_logs(filters)`（无筛选删全部，confirm 明示）；过期清理由 GET 自动轮转；flash 仅 `清理成功` 前缀为成功样式，异常含「成功」不误判
 - **POST 体只能读一次**：`_log_web_access(request_body=None)` 危险，须传 `form_body` 或 `""`
 
 ## 鉴权边界

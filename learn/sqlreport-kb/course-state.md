@@ -39,7 +39,7 @@
 | 双引擎迁移三处同步 | mastered | 改表 |
 | API Key 语义（公开 vs 全禁）、CORS 空≠允许 | mastered | 改鉴权/跨域 |
 | API 关联报表切换：GET 重载初始化、保存才迁移 `report_id` | mastered | 改端点表单/归属；切换动作禁止写库（05 卷「管理 UI」） |
-| render 单一来源 + 嵌套 form | mastered | 新 UI |
+| render 单一来源 + 嵌套 form；站点标识默认预览当前配置（data URI）+ 旧库首次迁移 | mastered | 新 UI |
 | ui-redesign / UI v2「石墨·鸢尾」布局与组件口径 | mastered | 改页面布局/组件/CSS 前读 06 卷与 visual-spec |
 | vendor hash = CSS+JS 拼接哈希 | mastered | 改 CSS/JS |
 | L1/L2/L3 + 保活先算后换（ahead=0 不触发≠到期重建） | mastered | 改缓存 |
@@ -73,7 +73,7 @@
 | 报表规则预设（`report_presets`，`result_index` 子表格关联） | mastered | 规则页签/预设 CRUD；应用走 302 重建 URL |
 | 报表数据表交互（吸顶/全文/前缀冻结） | mastered | `freeze=N` / `freeze_cols`、视口 flex、`initReportPage` 重放 |
 | Markdown 渲染：`render_markdown` 转义/列表边界/sanitize 未闭合恢复 | mastered | 改备注/描述渲染时；`<id>` 毒化栈、列表项粘连 |
-| 质量检测：逐子表/语句计时、含写报表整份排除、执行时记录、结果文件存 `quality-results/` | mastered | 改 quality_check/store/page 或池阈值、调度 task_type 时 |
+| 质量检测：逐子表/语句计时、含写报表整份排除、执行时记录、结果文件存 `quality-results/`；设置边界/清理按钮随 `retention_days` 回显 | mastered | 改 quality_check/store/page 或池阈值、调度 task_type 时 |
 
 ## 复习队列
 
@@ -93,7 +93,7 @@ kb=<repo>/docs/compose/knowledge/   # 仓库根相对；主目录可变，勿写
 index=codegraph ok（计数与版本以 docs/compose/knowledge/README.md 为准）
 sources=code+AGENTS+README+explore agents
 gaps=none blocking
-last_sync=2026-12-28（报表中心/管理标识统一为 `render.build_report_badges_html`：写三态/定时/保活/缓存带时间/API；前次 12-24 质量检测同库）
+last_sync=2026-12-28（审计修复批次；前次 12-24 质量检测同库）
 ```
 
 > 变更史归档在 `docs/compose/reports/` 与各 spec；本文件只保留当前状态。

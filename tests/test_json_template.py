@@ -151,6 +151,14 @@ class TestRenderErrors(unittest.TestCase):
         ok, output, error = render_template('{"x": {{nope}}}', ctx)
         self.assertFalse(ok)
 
+    def test_placeholder_outside_keys_rejected_even_if_in_context(self):
+        # render_template 必须和 validate_template 一样按 keys 约束校验
+        ctx = {"results": [1], "data": [1]}
+        ok, output, error = render_template(
+            '{"results": {{results}}}', ctx, keys=SINGLE_KEYS)
+        self.assertFalse(ok)
+        self.assertIn("results", error)
+
     def test_unknown_placeholder_line_col_correct(self):
         template = '{\n  "a": {{data}},\n  "b": {{bad}}\n}'
         ok, output, error = render_template(template, self._ctx())

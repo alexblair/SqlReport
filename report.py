@@ -207,7 +207,7 @@ def parse_filters(qs):
     for key, values in qs.items():
         if not key.startswith("f_") or key in excl:
             continue
-        colname = urllib.parse.unquote(key[2:])
+        colname = key[2:]
         if values and values[0]:
             f_values[colname] = values[0]
 
@@ -216,7 +216,7 @@ def parse_filters(qs):
     for key, values in qs.items():
         if not key.startswith("op_") or key in ("op_col", "op_q"):
             continue
-        colname = urllib.parse.unquote(key[3:])
+        colname = key[3:]
         if values and values[0] in _OP_MAP:
             op_values[colname] = values[0]
 
@@ -246,9 +246,10 @@ _parse_filters = parse_filters  # 向后兼容别名
 def parse_nested_filter(qs) -> dict | None:
     """从 URL 参数解析嵌套筛选（report 页 / 导出共用，FR-005/FR-007/FR-013）。
 
-    qs 为 parse_qs 结果；读取 nested_filter（URL 编码 JSON），urllib.parse.unquote
-    解码后 json.loads。解析后调用 validate_nested_filter() 校验；校验失败抛 ValueError，
-    荷载为结构化错误 JSON（{valid:false, errors:[...]}）。无参数或空（{}）返回 None。
+    qs 为 parse_qs 结果（已由 parse_qs 解码一次）；直接 json.loads raw，避免
+    二次 unquote 破坏值内的字面 %XX。解析后调用 validate_nested_filter() 校验；
+    校验失败抛 ValueError，荷载为结构化错误 JSON（{valid:false, errors:[...]}）。
+    无参数或空（{}）返回 None。
     """
     raw_list = qs.get("nested_filter")
     if not raw_list:
@@ -257,7 +258,7 @@ def parse_nested_filter(qs) -> dict | None:
     if not raw:
         return None
     try:
-        parsed = json.loads(urllib.parse.unquote(raw))
+        parsed = json.loads(raw)
     except (json.JSONDecodeError, ValueError):
         raise ValueError(json.dumps({
             "valid": False,
@@ -327,7 +328,7 @@ def _parse_cols(qs, all_columns: list[str]) -> list[str]:
     cols_raw = qs.get("cols", [])
     if not cols_raw or not cols_raw[0]:
         return list(all_columns)
-    requested = [urllib.parse.unquote(c) for c in cols_raw[0].split(",")]
+    requested = cols_raw[0].split(",")
     return select_columns(all_columns, requested)
 
 

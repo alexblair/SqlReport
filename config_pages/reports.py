@@ -129,18 +129,16 @@ def _report_form_html(title, action_url, name, sql_query, default_page_size,
                                  f'{_icon("alert")} 该 SQL 包含写操作语句，未开启时将拒绝执行</div>')
     else:
         allow_write_html = '<input type="hidden" name="allow_write" value="0">'
-    # PH-07 全量输出护栏：checkbox + max_rows 输入（hidden 0 保底；开启时保存前 confirm）
+    # PH-07 全量输出护栏：checkbox + max_rows 输入（hidden 0 保底；
+    # 仅本次从关闭切到开启时由脚本提交前 confirm，已开启保存不重复确认）
     aao_checked = ' checked' if allow_all_output else ''
-    if allow_all_output:
-        aao_confirm = ' onsubmit="return confirm(\'确定开启全部输出？当查询结果超过限制行数时将不截断，可能占用大量内存与网络带宽。\')"'
-    else:
-        aao_confirm = ''
+    aao_initial = '1' if allow_all_output else '0'
     allow_all_output_html = (
         f'<label style="display:flex;align-items:center;gap:8px">'
         f'<input type="hidden" name="allow_all_output" value="0">'
         f'<input type="checkbox" name="allow_all_output" value="1"{aao_checked}>'
         f'<span>允许全部输出</span>'
-        f'<span>（关闭时查询结果超过限制行数将被截断，仅显示前 N 行）</span>'
+        f'<span>（关闭时页面、导出、API 与剪贴板均只保留前 N 行）</span>'
         f'</label>'
         f'<label>全量输出截断上限（行）:'
         f'<input type="number" name="max_rows" value="{max_rows}" min="1" step="1">'
@@ -159,7 +157,7 @@ def _report_form_html(title, action_url, name, sql_query, default_page_size,
         <span>启用缓存保活</span>
       </label>
       <div class="field-hint">生效条件：已启用 Redis 缓存、缓存 TTL &gt; 0（0 = 永不过期）、
-        已关联至少一个启用中的定时任务，且 Redis 可用。满足时后台每 5 分钟检查一次，
+        提前量 &gt; 0、已关联至少一个启用中且未熔断的定时任务，且 Redis 可用。满足时后台每 5 分钟检查一次，
         在快照到期前提前重建，避免首个请求变慢。</div>
       <label>提前量（秒）:
         <input type="number" name="keepalive_ahead_seconds"
@@ -174,7 +172,7 @@ def _report_form_html(title, action_url, name, sql_query, default_page_size,
     # 以维持 previewReport(this.form) 协议，故 page-head 整体置于主 form 起始处）
     crumb_tail = {"编辑报表": "报表编辑", "新增报表": "报表新增",
                   "复制报表": "报表复制"}.get(title, title)
-    return f"""<form method="post" action="{action_url}" class="config-form" data-action="{action_url}"{aao_confirm}>
+    return f"""<form method="post" action="{action_url}" class="config-form" data-action="{action_url}" data-aao-initial="{aao_initial}">
   {hidden_id}
   <div class="page-head span-full">
     <div>
@@ -273,6 +271,19 @@ if (kaCb && kaAhead) {{
   kaCb.addEventListener('change', function() {{
     if (kaCb.checked && (!kaAhead.value || parseInt(kaAhead.value, 10) <= 0)) {{
       kaAhead.value = '600';
+    }}
+  }});
+}}
+/* 全量输出：仅「初始未勾选且提交时已勾选」即本次开启才确认；
+   已开启保存或取消勾选不弹确认 */
+var rptForm = document.querySelector('form.config-form[data-aao-initial]');
+var aaoCb = rptForm ? rptForm.querySelector('input[type="checkbox"][name="allow_all_output"]') : null;
+if (rptForm && aaoCb) {{
+  rptForm.addEventListener('submit', function(ev) {{
+    var wasOn = rptForm.getAttribute('data-aao-initial') === '1';
+    if (!wasOn && aaoCb.checked &&
+        !confirm('确定开启全部输出？当查询结果超过限制行数时将不截断，可能占用大量内存与网络带宽。')) {{
+      ev.preventDefault();
     }}
   }});
 }}
