@@ -146,7 +146,7 @@ def _report_form_html(title, action_url, name, sql_query, default_page_size,
         f'<input type="number" name="max_rows" value="{max_rows}" min="1" step="1">'
         f'<span>仅关闭「允许全部输出」时生效</span>'
         f'</label>')
-    # 缓存保活折叠区（scheduler T4）
+    # 缓存保活折叠区（scheduler T4）：文案与 run_keepalive_tick 触发条件对齐
     ka_checked = ' checked' if keepalive_enabled else ''
     keepalive_html = f"""
   <details class="span-full">
@@ -154,14 +154,20 @@ def _report_form_html(title, action_url, name, sql_query, default_page_size,
     <div>
       <label style="display:flex;align-items:center;gap:8px">
         <input type="hidden" name="keepalive_enabled" value="0">
-        <input type="checkbox" name="keepalive_enabled" value="1"{ka_checked}>
+        <input type="checkbox" name="keepalive_enabled" value="1"{ka_checked}
+          id="keepalive_enabled">
         <span>启用缓存保活</span>
-        <span>（需同时勾选上方「启用 Redis 缓存」且 Redis 可用；到期前自动重建快照，避免首个请求变慢）</span>
       </label>
-      <label>提前重建（秒）:
-        <input type="number" name="keepalive_ahead_seconds" value="{keepalive_ahead_seconds}" min="0" step="1">
-        <span>快照剩余有效期不足该秒数时提前后台重建；0 = 不保活</span>
+      <div class="field-hint">生效条件：已启用 Redis 缓存、缓存 TTL &gt; 0（0 = 永不过期）、
+        已关联至少一个启用中的定时任务，且 Redis 可用。满足时后台每 5 分钟检查一次，
+        在快照到期前提前重建，避免首个请求变慢。</div>
+      <label>提前量（秒）:
+        <input type="number" name="keepalive_ahead_seconds"
+          id="keepalive_ahead_seconds" value="{keepalive_ahead_seconds}" min="0" step="1">
       </label>
+      <div class="field-hint">快照剩余有效期少于该值时提前后台重建；
+        0 = 不触发保活（不会在到期后重建，到期后仍由首次请求自然重建）。
+        建议 ≥ 600 秒，避免错过 5 分钟扫描节拍。</div>
     </div>
   </details>"""
     # 页面头（spec page-report-edit）：crumb + h1 + 查看/预览（预览按钮留在 form 内
@@ -260,6 +266,16 @@ def _report_form_html(title, action_url, name, sql_query, default_page_size,
 {_report_form_js_highlight()}
 {_report_form_js_formatter()}
 {_report_form_js_editor_api()}
+/* 缓存保活：勾选时若提前量为 0 自动补 600 秒，避免「勾了却静默不生效」 */
+var kaCb = document.getElementById('keepalive_enabled');
+var kaAhead = document.getElementById('keepalive_ahead_seconds');
+if (kaCb && kaAhead) {{
+  kaCb.addEventListener('change', function() {{
+    if (kaCb.checked && (!kaAhead.value || parseInt(kaAhead.value, 10) <= 0)) {{
+      kaAhead.value = '600';
+    }}
+  }});
+}}
 }})();
 function previewReport(form) {{
     form.target = '_blank';

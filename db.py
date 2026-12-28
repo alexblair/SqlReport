@@ -22,6 +22,7 @@ from config_db import (  # noqa: F401, F403
     rename_report_preset, delete_report_preset, delete_report_presets_by_report,
     delete_report_presets_by_ids,
     move_report, batch_update_report_pool, batch_update_report_cache,
+    batch_update_report_keepalive,
     add_category, get_category, get_all_categories, update_category,
     delete_category, move_category,
     get_reports_by_category, get_reports, move_report_to_category,

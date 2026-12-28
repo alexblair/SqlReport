@@ -1399,6 +1399,17 @@ th > .sort-links + .filter-row{margin-top:4px}
   box-shadow:var(--sh-2);
 }
 .batch-float select,.batch-float input{width:auto;height:28px;font-size:var(--fs-12);min-width:150px}
+/* 方案A：动作分组 + 缓存设置（含保活）两行，避免 flex-wrap 拆散同一组 */
+.batch-group{display:inline-flex;align-items:center;gap:8px;padding:4px 10px;border-left:1px solid var(--line)}
+.batch-group:first-child{border-left:0;padding-left:0}
+.batch-cache-group{flex-direction:column;align-items:flex-start;gap:6px}
+.batch-cache-group .batch-row{display:inline-flex;align-items:center;gap:10px;white-space:nowrap}
+.batch-group-title{font-weight:600;color:var(--ink-1)}
+.batch-field{display:inline-flex;align-items:center;gap:6px}
+.batch-unit,.batch-hint{color:var(--ink-3);font-size:var(--fs-12)}
+.batch-hint{white-space:normal}
+.batch-float input[type=number]{width:72px;min-width:0}
+.batch-cache-group select{min-width:120px}
 /* 日期快捷 */
 .date-shortcuts{display:inline-flex;align-items:center;gap:6px}
 /* 页头内联报表切换器 */

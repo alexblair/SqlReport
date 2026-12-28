@@ -108,7 +108,9 @@
 | 质量检测阈值与子表判定 | `config_db.resolve_quality_thresholds`（动态默认/连接池覆盖）、`query_executor.classify_sql_statement` / `execute_mysql_query_timed` | quality_check / quality_page / report 执行时记录 / pools 表单 |
 | 质量检测结果存储 | `quality_store`（JSON 文件、原子写、按天清理；不写配置库/不使用 SQLite） | quality_check / quality_page |
 | allow_write 保存归一 | `config_pages.reports._parse_report_form`（纯读强制 0，含写以勾选为准） | config add/edit/copy 三链路 |
-| 报表卡片写状态 | `report.render_report_selector`：纯读无标 / 含写拒绝=禁止写黄 / 含写放行=写操作红 | `/report` 报表中心卡片 |
+| 报表标识与 API 摘要 | `render.build_report_badges_html` + `build_report_api_summary`（两页共用；无接口不渲染 API 徽标，有接口显示「🔌 N 个接口」+ 悬浮明细） | report 报表中心 / render 报表管理列表与卡片 |
+| 缓存保活触发与 0 语义 | `scheduler.run_keepalive_tick` + `snapshot_remaining_ttl`（需 keepalive_enabled=1、ahead>0、启用定时任务、prefer_cache=1、TTL>0、Redis 可用；`ahead=0` = 不触发，非到期后重建）；编辑页文案 `config_pages/reports.py`、批量 `config.handle_batch_cache` / `config_db.batch_update_report_keepalive` | 报表编辑页 / 报表列表批量条 / 调度器 |
+| 报表标识（统一） | `render.build_report_badges_html` + `build_report_api_summary`：写状态三态 / 定时 / 保活 / 缓存带时间 / API 摘要，固定顺序；报表管理额外追加连接池/分页 | `/report` 报表中心卡片 + `/config/reports` 列表与卡片视图 |
 | 用户可见术语（缓存/品牌等） | `docs/compose/spec/ui-redesign-visual-spec.md` §5 术语表 | render 缓存徽标/横幅、标题 |
 | 全量输出护栏 | `allow_all_output` + `max_rows` | report / export / api |
 | 静态缓存生成文件判定 / 失效 | `static_cache.resolve_generation_file`（`try_read` 与 `is_expired` 共用）→ `static_cache.invalidate`（删稳定 + 全部 `.v*.json`）；调度器 300s 扫描只处理公开端点 | api_handler / scheduler / NGINX 静态优先回源 |

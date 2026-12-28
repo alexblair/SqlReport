@@ -24,6 +24,7 @@
 - 测试把 vendor 根重定向临时目录（`tests/_bootstrap.py`），勿断言真实 `static/vendor/self@*` 路径。
 - **嵌套条件行**：复制行深拷贝追加同组末尾、值帮助见 03 卷、空规则应用=无操作（E2E 见 `scripts/ui-v2/e2e/`）。
 - 质量检测：`/quality` 四页签；`details` 展开子表；池 radio+耗时；写报表禁用；只读看结果，显式按钮才触发。
+- **批量条方案A**：`render.build_category_section_html` sticky 底条按 `.batch-group` 分组；缓存组四字段共用「应用缓存设置」→ `/config/reports/batch-cache`，不改即保持原值；保活见 07 卷。无接口不出 API「—」徽标（`build_report_badges_html`）。
 
 ## UI / 视觉 / 交互任务流程（硬性 #17）
 
@@ -97,16 +98,16 @@
 - **class 不得撞名**：`.sql-head` 是「SQL 列表头」钩子，曾被挪用为代码工具条致表头错乱；代码面工具条统一用 `.code-head`。
 - **动态类必须有样式**：JS 切换的 `.hidden`/`.show`/`.fading-out`/`.row-highlight`/`.btn.loading`/`.filter-input-touch`/`query-loading-overlay.show` 须在公共层定义（遮罩默认 `display:none`，仅 `.show` 显示；`.side-panel`/`.modal` 基础态隐藏）。
 - 代理集中页 `/config/proxies`；连接池表单 `.hidden` 切 `#pool-proxy-fields` + 下拉选代理（04 卷）。
-- **侧栏收缩三态记忆**：`sqlreport_sidebar_collapsed` 无值=默认、1=收起、0=展开；改语义须同步 `_SIDEBAR_BOOTSTRAP_JS`/`sbStoreWrite`/`_COMMON_CSS` 三处；读写异常 `showFlashWarn` 明示。
-- **报表卡片写状态三态**：徽标 =「SQL 含写」×「allow_write」，非 allow_write 单值——纯读无标 / 含写拒绝=黄「禁止写」/ 含写放行=红「写操作」（`report.render_report_selector._badge`）；旧实现误挂红标。
-- **执行失败错误引导**（2026-10-19）：统一走 `report.render_sql_error_section` 三段式 + 正文【编辑】链接 + 右侧「编辑报表」按钮（`target=_blank`）；文案字典 `report._ERROR_GUIDES`——**新增错误类型就加词条**（用户不懂程序）；`report_id<=0` 预览不出口。样式在 `_COMMON_CSS`，禁页面级补丁。
-- **树/列表行的点击语义（交互统一，2026-10-12）**：一次点击只能有一件事。折叠必须归**独立箭头**（`.cat-expand` / `[data-chevron]`），行点击做本树主职责（`/config/reports` 左树 = `catTreeLocate` 滚动定位 + `.row-highlight` 高亮；报表中心 `#rc-tree` = 筛选/选中）。新增树组件须同时提供：行级主行为 + 独立展开箭头。
+- **侧栏收缩三态记忆**：`sqlreport_sidebar_collapsed` 无值=默认、1=收起、0=展开；须同步 `_SIDEBAR_BOOTSTRAP_JS`/`sbStoreWrite`/`_COMMON_CSS`；异常 `showFlashWarn` 明示。
+- **报表标识唯一来源**：报表中心/管理共用 `render.build_report_badges_html`（写三态/定时/保活/缓存带时间/API，见 03 卷）；管理可加连接池/分页，中心有的不能少；门禁 `tests/test_report_badges_parity.py`。
+- **执行失败错误引导**（2026-10-19）：统一走 `report.render_sql_error_section` 三段式 + 【编辑】入口；字典 `report._ERROR_GUIDES`（新增错误类型必加词条）；`report_id<=0` 预览不出；样式在 `_COMMON_CSS`，禁页面级补丁。
+- **树/列表行点击语义**（2026-10-12）：一次点击一件事；折叠归**独立箭头**（`.cat-expand`/`[data-chevron]`），行点击做主职责（`/config/reports`=`catTreeLocate`+`.row-highlight`；报表中心 `#rc-tree`=筛选/选中）。
 - **`/config/reports` 左栏树（方案 A，2026-11-16）**：桌面拖拽 `.split-resizable`（220–420px 记忆）；12px/级 3级封顶，深层路径行+两行名，操作收敛 `⋯`。PC `.split-main` 自滚（禁 `scrollIntoView`）；`≤1024px`/coarse 回退整页 + `#cat-sheet-open` 全树弹层（须连 `.tree` 根复制）。详见 `docs/compose/spec/2026-11-16-report-tree-resizable-design.md`。
 - **字段设置（2026-12-24 v3）**：独立工作区整屏切换；已显示列卡片带序号+列名+首行数据，可拖动/◀▶排序/×隐藏；未显示字段 flex-wrap 字段墙（搜索/点击/拖入），含全部隐藏/全部显示/恢复默认/取消/应用；移动端单列卡片/两列网格；应用走 `buildReportUrl({cols})`。
 - **`buildReportUrl(overrides)`**：报表页 URL 唯一构造，显式处理 id/page_size/result/sort/dir/cols/freeze，其余参数（`nested_filter`、`sql_query`、`f_*`、`op_*`）一律透传；字段设置后按新列数 clamp `freeze`。
 - **报表数据表交互（2026-12-25，确认稿 `docs/compose/spec/2026-12-25-report-table-interaction-confirm.html`）**：仅数据页启用 100dvh flex 工作区（`body.report-page.report-data-active`；`.table-wrap` 放开 `max-height` 内滚，极矮窗口 `min-height:180px` + 容器滚；`gotoTab` 切页恢复普通滚动）。`<thead>` 双层吸顶（列名 `top:0` + 快筛 `38px`）+ `.th-pin`；`.cell-inner` 紧凑 2 行省略/完整展开（记忆 `sqlreport_report_table_mode`），点截断格弹 `#cellPop`（JSON 美化+复制原文）；`freeze=N` 按列宽累计 `--freeze-left` 冻结前缀，URL 为唯一状态，`initReportPage()` 重放，PC↔移动一致。
-- **规则预设**：卡=保存+列表（应用/行内改名/单个或勾选批量删）；保存/改/删异步 JSON 不改页面/规则，仅应用302替换规则；`report_presets.result_index` 关联子表格，多结果集 JSON 含 `result`。
-- **JSON 导出恒 UTF-8**：`export.handle_export` 强制 `charset="utf8"`（含 ZIP 内 json）；面板选 JSON 时字符集置 UTF-8 并禁用，CSV 默认 GBK。镜像控件不带 `name`。
+- **规则预设**：卡=保存+列表（应用/改名/批量删）；保存/改/删异步 JSON 不改页面/规则，仅应用302替换规则；`report_presets.result_index` 关联子表格，多结果集 JSON 含 `result`。
+- **JSON 导出恒 UTF-8**：`export.handle_export` 强制 `charset="utf8"`（含 ZIP 内）；选 JSON 时字符集置 UTF-8 并禁用，CSV 默认 GBK；镜像控件不带 `name`。
 - **导出「输出到」/「文本标记」三选一**：见 03 导出段。
 - **`_PAGE_HEADER_TEMPLATE.substitute` 两处调用**（`render_page_header`/`render_audit_page`）：新增占位符须两处同步，漏一处即 `KeyError`；`render_page_header(body_class=...)` 传报表页状态类给 `<body>`。
 - **筛选语法 `?` 帮助（2026-12-25）**：`filter_help.py::render_filter_help` 复用 8.1 节 `nf-help` 三层（`#fh-pop` 钳制 / `#fh-sheet` 底抽 / `#fh-panel` 右侧搜索），报表/审计同源；汉字字号不得 <12px（含「查看全文」）。`build_filter_action_html` 无 `f_*/op_*` 时禁用「清除筛选」（同 URL 空操作），排序清除走排序条 ✕。

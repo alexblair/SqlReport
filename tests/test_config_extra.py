@@ -236,6 +236,41 @@ class TestBatchCacheHandler(BaseConfigTest):
         self.assertIn("错误", _flash(body))
         self.assertIn("TTL", _flash(body))
 
+    def test_keepalive_switch_on_sets_default_ahead(self):
+        """启用保活时写入 keepalive_enabled=1 和默认 600 秒提前量"""
+        code, body, headers = self._post("report_ids=1&keepalive_switch=1")
+        self.assertEqual(code, 302)
+        rpt = db.get_report(self.conn, 1)
+        self.assertEqual(rpt["keepalive_enabled"], 1)
+        self.assertEqual(rpt["keepalive_ahead_seconds"], 600)
+        self.assertIn("保活需启用缓存", _flash(body))
+
+    def test_keepalive_switch_off_keeps_ahead(self):
+        """关闭保活只改开关，保留提前量原值"""
+        db.batch_update_report_keepalive(self.conn, [1], 1, 900)
+        code, body, headers = self._post("report_ids=1&keepalive_switch=0")
+        self.assertEqual(code, 302)
+        rpt = db.get_report(self.conn, 1)
+        self.assertEqual(rpt["keepalive_enabled"], 0)
+        self.assertEqual(rpt["keepalive_ahead_seconds"], 900)
+
+    def test_modify_keepalive_ahead_only(self):
+        """仅勾选修改提前量时应只更新提前量，不改变保活开关"""
+        code, body, headers = self._post(
+            "report_ids=1&modify_keepalive_ahead=1&keepalive_ahead_seconds=900")
+        self.assertEqual(code, 302)
+        rpt = db.get_report(self.conn, 1)
+        self.assertEqual(rpt["keepalive_ahead_seconds"], 900)
+        self.assertEqual(rpt["keepalive_enabled"], 0)
+
+    def test_invalid_keepalive_ahead_returns_error(self):
+        """提前量非数字应返回错误 flash 而非 500"""
+        code, body, headers = self._post(
+            "report_ids=1&keepalive_switch=1&keepalive_ahead_seconds=abc")
+        self.assertEqual(code, 302)
+        self.assertIn("错误", _flash(body))
+        self.assertIn("提前量", _flash(body))
+
 
 class TestBatchDeleteHandler(BaseConfigTest):
     """批量删除报表 handler（handle_batch_delete）"""
@@ -990,17 +1025,31 @@ class TestBatchJsInteraction(BaseConfigTest):
         self.assertIn("submitBatchPost('/config/reports/batch-set-category'", self.body)
 
     def test_batch_update_cache_js_confirm_dialog(self):
-        """批量更新缓存：需确认对话框，未选开关/勾选时 alert"""
+        """批量应用缓存设置：需确认对话框，四项均未改时提示"""
         self.assertIn("function batchUpdateCache()", self.body)
-        self.assertIn("confirm(`确定批量更新", self.body)
-        self.assertIn("showFlashWarn('请选择缓存开关或勾选修改TTL')", self.body)
+        self.assertIn("confirm(msg + '，是否继续？')", self.body)
+        self.assertIn("showFlashWarn('请至少修改一项：缓存开关、缓存有效期或缓存保活')", self.body)
+        self.assertIn("submitBatchPost('/config/reports/batch-cache', ids, extra)", self.body)
 
     def test_batch_cache_ttl_input_toggle(self):
-        """修改 TTL 复选框联动输入框 disabled 状态"""
+        """修改缓存有效期复选框联动输入框 disabled 状态"""
         self.assertIn("function toggleTtlInput()", self.body)
         self.assertIn("inp.disabled = !cb.checked", self.body)
         self.assertIn('id="batch_modify_ttl"', self.body)
         self.assertIn('id="batch_cache_ttl"', self.body)
+
+    def test_batch_cache_group_keepalive_controls(self):
+        """方案A：缓存设置分组含缓存开关 + 保活开关 + 提前量，标签文案清晰"""
+        self.assertIn('class="batch-group batch-cache-group"', self.body)
+        self.assertIn('<option value="">保持原样</option>', self.body)
+        self.assertIn('id="batch_keepalive_switch"', self.body)
+        self.assertIn('id="batch_modify_keepalive_ahead"', self.body)
+        self.assertIn('id="batch_keepalive_ahead_seconds"', self.body)
+        self.assertIn("function toggleKeepaliveAheadInput()", self.body)
+        self.assertIn("function syncKeepaliveAhead()", self.body)
+        self.assertIn("0 = 不触发保活", self.body)
+        self.assertNotIn("0 = 不保活", self.body)
+        self.assertNotIn("不改变</option>", self.body)
 
     def test_submit_batch_post_builds_hidden_form(self):
         """submitBatchPost 应动态构建 POST 表单提交 report_ids 与扩展字段
@@ -1364,6 +1413,17 @@ class TestReportFormSpanFull(unittest.TestCase):
         self.assertNotIn('<label class="span-full">缓存 TTL（小时）', html)
         self.assertNotIn('<label class="span-full">全量输出截断上限（行）', html)
         self.assertNotIn('<label class="span-full">允许全部输出', html)
+
+    def test_keepalive_copy_matches_scheduler_conditions(self):
+        """保活文案与 run_keepalive_tick 触发条件一致，0 明确为不触发保活"""
+        html = self._form_html()
+        self.assertIn("提前量（秒）", html)
+        self.assertIn("生效条件：已启用 Redis 缓存、缓存 TTL &gt; 0", html)
+        self.assertIn("已关联至少一个启用中的定时任务", html)
+        self.assertIn("0 = 不触发保活（不会在到期后重建", html)
+        self.assertIn("建议 ≥ 600 秒", html)
+        self.assertNotIn("0 = 不保活", html)
+        self.assertIn("kaCb.addEventListener('change'", html)
 
 
 class TestSimpleFormsSpanFull(BaseConfigTest):

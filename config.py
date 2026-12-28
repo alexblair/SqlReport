@@ -527,7 +527,7 @@ def handle_batch_pool(conn, form_body: str) -> tuple[int, str]:
 
 
 def handle_batch_cache(conn, form_body: str) -> tuple[int, str]:
-    """处理报表批量更新缓存配置"""
+    """处理报表批量更新缓存配置（含缓存保活）"""
     try:
         data = urllib.parse.parse_qs(form_body, keep_blank_values=True)
         report_ids = [int(v) for v in data.get("report_ids", []) if v]
@@ -537,8 +537,14 @@ def handle_batch_cache(conn, form_body: str) -> tuple[int, str]:
         if modify_ttl:
             ttl_val = data.get("cache_ttl_hours", ["0"])[0]
             cache_ttl_hours = int(ttl_val) if ttl_val else 0
+        keepalive_switch = data.get("keepalive_switch", [""])[0]
+        modify_keepalive_ahead = data.get("modify_keepalive_ahead", [""])[0] == "1"
+        keepalive_ahead_seconds = None
+        if modify_keepalive_ahead or keepalive_switch == "1":
+            ahead_val = data.get("keepalive_ahead_seconds", ["600"])[0]
+            keepalive_ahead_seconds = max(0, int(ahead_val) if ahead_val else 0)
     except (ValueError, TypeError):
-        return 302, "/config/reports?flash=错误: 报表 ID 或缓存 TTL 无效"
+        return 302, "/config/reports?flash=错误: 报表 ID 或缓存 TTL / 保活提前量无效"
     if not report_ids:
         return 302, "/config/reports?flash=错误: 未选择报表"
 
@@ -548,8 +554,18 @@ def handle_batch_cache(conn, form_body: str) -> tuple[int, str]:
     elif cache_switch == "0":
         prefer_cache = 0
 
+    keepalive_enabled = None
+    if keepalive_switch == "1":
+        keepalive_enabled = 1
+    elif keepalive_switch == "0":
+        keepalive_enabled = 0
+
     try:
         affected = db.batch_update_report_cache(conn, report_ids, prefer_cache, cache_ttl_hours)
+        if keepalive_enabled is not None or keepalive_ahead_seconds is not None:
+            ka_affected = db.batch_update_report_keepalive(
+                conn, report_ids, keepalive_enabled, keepalive_ahead_seconds)
+            affected = max(affected, ka_affected)
     except Exception as e:
         return 302, f"/config/reports?flash=错误: 批量更新缓存配置失败: {e}"
 
@@ -588,6 +604,8 @@ def handle_batch_cache(conn, form_body: str) -> tuple[int, str]:
         parts.append(f"Redis 成功 {redis_updated}")
     if redis_failed > 0:
         parts.append(f"Redis 失败 {redis_failed}")
+    if keepalive_enabled == 1:
+        parts.append("保活需启用缓存 + TTL > 0 + 关联启用中的定时任务才会触发")
     return 302, f"/config/reports?flash={'，'.join(parts)}"
 
 

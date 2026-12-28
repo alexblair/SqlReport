@@ -96,7 +96,12 @@ report.allow_write 与 sql_contains_write(sql)
 
 **保存归一（表单层，三链路单点）**：`config_pages.reports._parse_report_form` 里 `allow_write = 用户勾选 if sql_contains_write(sql_query) else 0` —— 纯读报表永远落 0（开关对其空转，只会招出徽标噪音），含写时以用户勾选为准。add/edit/copy 共用本函数，`db.add_report/update_report` **不做**该判定（测试与脚本直调 db 的语义不变）。
 
-**报表中心卡片写状态三态**（`report.render_report_selector(fn:_card)`，只看「SQL 含写」×「allow_write」，不单看 allow_write）：纯读 → **无徽标**；含写且 `allow_write=0` → **禁止写**（`badge badge-warn` 黄）；含写且 `allow_write=1` → **写操作**（`badge badge-danger` 红）。旧文案「写护栏」已废（历史事故：`if not allow_write` 会把 9/10 张纯读报表误标成红标）。
+**报表标识单一来源（2026-12-28）**：`render.build_report_badges_html`（API 摘要 `build_report_api_summary`）为 `/report` 与 `/config/reports` 两视图唯一标识逻辑；报表管理仅追加连接池/分页，报表中心有的不能少。顺序：写状态 → 定时 → 保活 → 缓存 → API。
+- 写状态三态：只看「SQL 含写」×「allow_write」——纯读无写标 / 含写拒绝=黄「禁止写」/ 含写放行=红「写操作」；禁只看 allow_write 单值（旧「写护栏」曾误标 9/10 纯读报表）。
+- 定时：仅启用中任务出黄「定时」（`config_pages/categories.py` 按 enabled 过滤）；旧 ⏰/♻ 图标 `build_schedule_flags_badge_html` 退役。保活：绿「保活」。
+- 缓存（报表管理反向同步，带时间）：`缓存 {h}h` / `缓存 永久` / `不缓存`；卡片 `.badge`、列表 `.cfg-chip`。
+- API：`🔌 {n} 个接口 ({n}启用 / {n}禁用)` + 明细 title，无接口 `—`。
+门禁：`tests/test_report_badges_parity.py`（三视图逐字比对 + 变异 RED→GREEN）。
 
 **写报表执行时质量检测（2026-12-24）**：`execute_report` 对含持久写语句报表的真实用户执行（非预览、非 `force_rebuild`）用 `execute_mysql_query_timed` 逐语句计时，记录 connect/各子表状态与错误到质量检测结果文件（`quality_check.record_runtime_check`）；不改变原事务/缓存语义。多子表主动检测按逐语句 `classify_sql_statement` 分类（read/session/write），详见 `docs/compose/spec/2026-12-24-report-quality-check-design.md`。
 

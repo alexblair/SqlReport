@@ -29,6 +29,7 @@ import static_cache
 from filter_help import (render_filter_help, FILTER_HINT_SUFFIX,
                        render_nested_filter_help, nested_filter_help_content)
 import markdown_render
+from query_executor import sql_contains_write
 
 logger = logging.getLogger(__name__)
 
@@ -4302,6 +4303,79 @@ def build_category_manage_section_html(all_cats, cat_tree,
 </div>"""
 
 
+def build_report_api_summary(endpoints: list[dict] | None) -> tuple[str, str]:
+    """报表接口摘要单一来源：返回 (展示文本, 悬浮明细)。
+
+    展示文本沿用报表管理既有格式「🔌 {n} 个接口 ({n}启用 / {n}禁用)」，
+    无接口时返回空文本（不渲染接口徽标）；悬浮明细逐条列出端点状态、路径、格式与鉴权。
+    """
+    eps = endpoints or []
+    if not eps:
+        return "", ""
+    total_cnt = len(eps)
+    enabled_cnt = sum(1 for ep in eps if int(ep.get("enabled", 1)))
+    disabled_cnt = total_cnt - enabled_cnt
+    parts = []
+    if enabled_cnt:
+        parts.append(f'{enabled_cnt}启用')
+    if disabled_cnt:
+        parts.append(f'{disabled_cnt}禁用')
+    summary = f'{total_cnt} 个接口 ({" / ".join(parts)})' if parts else f'{total_cnt} 个接口'
+    tooltip_lines = []
+    for ep in eps:
+        ep_name = ep.get("name", "")
+        ep_path = ep.get("url_path", "")
+        ep_format = ep.get("output_format", "json")
+        ep_enabled = int(ep.get("enabled", 1))
+        ep_status = "启用" if ep_enabled else "禁用"
+        ep_key = "有 Key" if ep.get("api_key") else "无 Key"
+        tooltip_lines.append(f"  [{ep_status}] {ep_name} ({ep_path}) - {ep_format}, {ep_key}")
+    return f'🔌 {summary}', "\\n".join(tooltip_lines)
+
+
+def build_report_badges_html(report: dict, *,
+                             is_scheduled: bool = False,
+                             api_endpoints: list[dict] | None = None,
+                             form: str = "card") -> str:
+    """报表标识单一来源（报表中心与报表管理共用，禁止重复实现）。
+
+    标识顺序固定：写状态 → 定时 → 保活 → 缓存 → API 数（无接口时不渲染 API 徽标）。
+    - 写状态三态：仅看「SQL 含写」×「allow_write」，纯读无标；
+      含写放行=红「写操作」、含写拒绝=黄「禁止写」。
+    - 缓存沿用报表管理的详细文案：缓存 {h}h / 缓存 永久 / 不缓存。
+    - API 数沿用报表管理的「🔌 {n} 个接口 (…启用)」文本。
+    form='list' 时缓存与 API 用 .cfg-chip 行内芯片，其余用 .badge 徽标；
+    form='card' 时统一用 .badge 徽标。报表管理特有的连接池/分页由调用方追加。
+    """
+    tags = []
+    if sql_contains_write(report.get("sql_query") or ""):
+        if int(report.get("allow_write", 1) or 0):
+            tags.append('<span class="badge badge-danger">写操作</span>')
+        else:
+            tags.append('<span class="badge badge-warn">禁止写</span>')
+    if is_scheduled:
+        tags.append('<span class="badge badge-warn">定时</span>')
+    if int(report.get("keepalive_enabled") or 0):
+        tags.append('<span class="badge badge-ok">保活</span>')
+
+    prefer_cache = int(report.get("prefer_cache", 1))
+    cache_ttl_hours = int(report.get("cache_ttl_hours", 0))
+    if not prefer_cache:
+        cache_text = "不缓存"
+        cache_cls = "cfg-chip" if form == "list" else "badge badge-neutral"
+    else:
+        cache_text = f"缓存 {cache_ttl_hours}h" if cache_ttl_hours else "缓存 永久"
+        cache_cls = "cfg-chip ok" if form == "list" else "badge badge-ok"
+    tags.append(f'<span class="{cache_cls}">{cache_text}</span>')
+
+    api_text, tooltip = build_report_api_summary(api_endpoints)
+    if api_text:
+        title_attr = f' title="{_escape(tooltip)}"' if tooltip else ""
+        api_cls = "cfg-chip" if form == "list" else "badge badge-info"
+        tags.append(f'<span class="{api_cls}"{title_attr}>{_escape(api_text)}</span>')
+    return "".join(tags)
+
+
 def build_category_section_html(cat_reports, unclassified_reports, all_cats,
                                  all_reports, pools, cat_tree,
                                  api_endpoints_map: dict[int, list[dict]] = None,
@@ -4316,7 +4390,7 @@ def build_category_section_html(cat_reports, unclassified_reports, all_cats,
     """
     pools_map: dict = {p["id"]: p for p in pools}
 
-    # 批量操作：连接池选择 + 分类选择
+    # 批量操作：连接池选择 + 分类选择 + 缓存设置（含保活）
     pool_opts = '<option value="">-- 请选择 --</option>'
     for p in pools:
         pool_opts += f'<option value="{p["id"]}">{_escape(p["name"])}</option>'
@@ -4328,37 +4402,69 @@ def build_category_section_html(cat_reports, unclassified_reports, all_cats,
     # 批次5#17（spec ux-optimization）：批量操作条从「未分类区块内联」改为
     # 页面级单实例 sticky 底部浮动条——跨分类勾选后操作条可达；初始隐藏，
     # 由 updateBatchCount 按选中数切换显隐；端点 action 保持不变。
+    # 方案A：每个动作一组（.batch-group）防止 flex-wrap 拆散；缓存组两行共用
+    # 一个「应用缓存设置」按钮，4 个字段均「不改即保持原值」。
     batch_bar = f"""
 <div class="batch-bar batch-float" id="batch-bar" style="display:none;position:sticky;bottom:0;align-items:center;gap:12px;flex-wrap:wrap;z-index:50">
-  <span>
-    已选 <span id="batch_count">0</span> 项
+  <span class="batch-seg">已选 <span id="batch_count">0</span> 项</span>
+  <span class="batch-group">
+    <select id="batch_pool_id">
+      {pool_opts}
+    </select>
+    <button type="button" class="btn btn-primary btn-sm"
+      onclick="batchUpdatePool()">批量修改连接池</button>
   </span>
-  <select id="batch_pool_id">
-    {pool_opts}
-  </select>
-  <button type="button" class="btn btn-primary btn-sm"
-    onclick="batchUpdatePool()">批量修改连接池</button>
-  <select id="batch_cat_id">
-    {cat_opts}
-  </select>
-   <button type="button" class="btn btn-success btn-sm"
-    onclick="batchSetCategory()">批量设置分类</button>
-   <select id="batch_cache_switch">
-     <option value="">不改变</option>
-     <option value="1">启用缓存</option>
-     <option value="0">关闭缓存</option>
-   </select>
-   <input type="checkbox" id="batch_modify_ttl" onchange="toggleTtlInput()">
-   <label for="batch_modify_ttl">修改TTL</label>
-   <input type="number" id="batch_cache_ttl" value="0" min="0" step="1"
-     disabled>
-   <span>小时（0=永久）</span>
-   <button type="button" class="btn btn-info btn-sm"
-     onclick="batchUpdateCache()">批量更新缓存配置</button>
-   <button type="button" class="btn btn-info btn-sm"
-     onclick="batchQualityCheck()">质量检测</button>
-   <button type="button" class="btn btn-danger btn-sm"
-     onclick="batchDeleteReports()">批量删除报表</button>
+  <span class="batch-group">
+    <select id="batch_cat_id">
+      {cat_opts}
+    </select>
+    <button type="button" class="btn btn-success btn-sm"
+      onclick="batchSetCategory()">批量设置分类</button>
+  </span>
+  <span class="batch-group batch-cache-group">
+    <span class="batch-group-title">缓存设置</span>
+    <span class="batch-row">
+      <span class="batch-field">缓存开关
+        <select id="batch_cache_switch">
+          <option value="">保持原样</option>
+          <option value="1">启用缓存</option>
+          <option value="0">关闭缓存</option>
+        </select>
+      </span>
+      <span class="batch-field">
+        <input type="checkbox" id="batch_modify_ttl" onchange="toggleTtlInput()">
+        <label for="batch_modify_ttl">修改缓存有效期</label>
+        <input type="number" id="batch_cache_ttl" value="0" min="0" step="1" disabled>
+        <span class="batch-unit">小时（0 = 永不过期）</span>
+      </span>
+    </span>
+    <span class="batch-row">
+      <span class="batch-field">缓存保活
+        <select id="batch_keepalive_switch" onchange="syncKeepaliveAhead()">
+          <option value="">保持原样</option>
+          <option value="1">启用保活</option>
+          <option value="0">关闭保活</option>
+        </select>
+      </span>
+      <span class="batch-field">
+        <input type="checkbox" id="batch_modify_keepalive_ahead"
+          onchange="toggleKeepaliveAheadInput()">
+        <label for="batch_modify_keepalive_ahead">修改提前量</label>
+        <input type="number" id="batch_keepalive_ahead_seconds" value="600"
+          min="0" step="1" disabled>
+        <span class="batch-unit">秒（0 = 不触发保活）</span>
+      </span>
+      <button type="button" class="btn btn-info btn-sm"
+        onclick="batchUpdateCache()">应用缓存设置</button>
+    </span>
+    <span class="batch-hint">保活需「启用缓存 + TTL &gt; 0 + 已关联启用中定时任务」；扫描每 5 分钟一次，提前量建议 ≥ 600 秒</span>
+  </span>
+  <span class="batch-group">
+    <button type="button" class="btn btn-info btn-sm"
+      onclick="batchQualityCheck()">批量质量检测</button>
+    <button type="button" class="btn btn-danger btn-sm"
+      onclick="batchDeleteReports()">批量删除报表</button>
+  </span>
 </div>
 <script>
 /* 确认稿 r3：列表/卡片双形态共享勾选——按 value 去重收集 id */
@@ -4391,20 +4497,68 @@ function toggleTtlInput() {{
   inp.disabled = !cb.checked;
   inp.style.opacity = cb.checked ? '1' : '0.5';
 }}
+function toggleKeepaliveAheadInput() {{
+  var cb = document.getElementById('batch_modify_keepalive_ahead');
+  var inp = document.getElementById('batch_keepalive_ahead_seconds');
+  inp.disabled = !cb.checked;
+  inp.style.opacity = cb.checked ? '1' : '0.5';
+}}
+/* 启用保活时自动勾选提前量（默认 600 秒），避免 ahead=0 的报表静默不生效 */
+function syncKeepaliveAhead() {{
+  var sw = document.getElementById('batch_keepalive_switch');
+  var cb = document.getElementById('batch_modify_keepalive_ahead');
+  if (sw.value === '1') cb.checked = true;
+  toggleKeepaliveAheadInput();
+}}
 function batchUpdateCache() {{
   var ids = pickedReportIds();
   if (ids.length === 0) {{ showFlashWarn('请至少选择一项'); return; }}
   var cacheSwitch = document.getElementById('batch_cache_switch').value;
   var modifyTtl = document.getElementById('batch_modify_ttl').checked;
-  if (cacheSwitch === '' && !modifyTtl) {{
-    showFlashWarn('请选择缓存开关或勾选修改TTL');
+  var ttlVal = document.getElementById('batch_cache_ttl').value;
+  var keepaliveSwitch = document.getElementById('batch_keepalive_switch').value;
+  var aheadCb = document.getElementById('batch_modify_keepalive_ahead');
+  var aheadVal = document.getElementById('batch_keepalive_ahead_seconds').value;
+  var modifyAhead = aheadCb.checked || keepaliveSwitch === '1';
+  if (cacheSwitch === '' && !modifyTtl && keepaliveSwitch === '' && !aheadCb.checked) {{
+    showFlashWarn('请至少修改一项：缓存开关、缓存有效期或缓存保活');
     return;
   }}
-  if (!confirm(`确定批量更新 ${{ids.length}} 个报表的缓存配置？`)) return;
-  var extra = [{{name: 'cache_switch', value: cacheSwitch}}];
+  if (modifyTtl && (!ttlVal || parseInt(ttlVal, 10) < 0)) {{
+    showFlashWarn('缓存有效期不能为负数');
+    return;
+  }}
+  if (keepaliveSwitch === '1' &&
+      (cacheSwitch === '0' || (modifyTtl && parseInt(ttlVal, 10) <= 0))) {{
+    showFlashWarn('启用缓存保活需同时启用 Redis 缓存且缓存有效期 > 0');
+    return;
+  }}
+  if (modifyAhead && (!aheadVal || parseInt(aheadVal, 10) <= 0)) {{
+    showFlashWarn('启用或修改保活时，提前量须大于 0 秒（0 = 不触发保活）');
+    return;
+  }}
+  var changes = [];
+  if (cacheSwitch === '1') changes.push('启用缓存');
+  if (cacheSwitch === '0') changes.push('关闭缓存');
+  if (modifyTtl) changes.push('缓存有效期');
+  if (keepaliveSwitch === '1') changes.push('启用保活');
+  if (keepaliveSwitch === '0') changes.push('关闭保活');
+  if (modifyAhead) changes.push('保活提前量');
+  var msg = '将对所选 ' + ids.length + ' 个报表应用：' + changes.join('、')
+    + '（未修改项保持原值）';
+  if (cacheSwitch === '0') msg += '；关闭缓存会清除其缓存快照与 API 静态文件';
+  if (!confirm(msg + '，是否继续？')) return;
+  var extra = [
+    {{name: 'cache_switch', value: cacheSwitch}},
+    {{name: 'keepalive_switch', value: keepaliveSwitch}}
+  ];
   if (modifyTtl) {{
     extra.push({{name: 'modify_ttl', value: '1'}});
-    extra.push({{name: 'cache_ttl_hours', value: document.getElementById('batch_cache_ttl').value}});
+    extra.push({{name: 'cache_ttl_hours', value: ttlVal}});
+  }}
+  if (modifyAhead) {{
+    extra.push({{name: 'modify_keepalive_ahead', value: '1'}});
+    extra.push({{name: 'keepalive_ahead_seconds', value: aheadVal}});
   }}
   submitBatchPost('/config/reports/batch-cache', ids, extra);
 }}
@@ -4503,47 +4657,14 @@ function setReportsView(v, save) {{
                 memo_title_attr = ""
                 memo_plain = "—"
 
-            prefer_cache = int(r.get("prefer_cache", 1))
-            prefer_cache_display = (
-                build_state_span("是")
-                if prefer_cache
-                else build_state_span("否", "muted", bold=False)
-            )
-            cache_ttl_hours = int(r.get("cache_ttl_hours", 0))
-            cache_ttl_display = f'{cache_ttl_hours}h' if cache_ttl_hours else '<span>—</span>'
-            # 卡片徽标用纯文本（避免 0 TTL 时嵌入 span）
-            if not prefer_cache:
-                card_cache_badge = '<span class="badge badge-neutral">不缓存</span>'
-            elif cache_ttl_hours:
-                card_cache_badge = f'<span class="badge badge-ok">缓存 {cache_ttl_hours}h</span>'
-            else:
-                card_cache_badge = '<span class="badge badge-ok">缓存 永久</span>'
-
-            # API 接口列
+            # 报表标识统一由单一来源产出（报表中心 + 报表管理同逻辑）
             eps = (api_endpoints_map or {}).get(rpt_id, [])
-            if eps:
-                total_cnt = len(eps)
-                enabled_cnt = sum(1 for ep in eps if int(ep.get("enabled", 1)))
-                disabled_cnt = total_cnt - enabled_cnt
-                parts = []
-                if enabled_cnt:
-                    parts.append(f'{enabled_cnt}启用')
-                if disabled_cnt:
-                    parts.append(f'{disabled_cnt}禁用')
-                summary = f'{total_cnt} 个接口 ({" / ".join(parts)})' if parts else f'{total_cnt} 个接口'
-                tooltip_lines = []
-                for ep in eps:
-                    ep_name = ep.get("name", "")
-                    ep_path = ep.get("url_path", "")
-                    ep_format = ep.get("output_format", "json")
-                    ep_enabled = int(ep.get("enabled", 1))
-                    ep_status = "启用" if ep_enabled else "禁用"
-                    ep_key = "有 Key" if ep.get("api_key") else "无 Key"
-                    tooltip_lines.append(f"  [{ep_status}] {ep_name} ({ep_path}) - {ep_format}, {ep_key}")
-                tooltip = "\\n".join(tooltip_lines)
-                api_plain = f'🔌 {summary}'
-            else:
-                api_plain = "—"
+            is_scheduled = int((schedules_map or {}).get(rpt_id, {}).get('enabled') or 0) == 1
+            badges_list = build_report_badges_html(r, is_scheduled=is_scheduled,
+                                                   api_endpoints=eps, form="list")
+            badges_card = build_report_badges_html(r, is_scheduled=is_scheduled,
+                                                   api_endpoints=eps, form="card")
+            _, api_tooltip = build_report_api_summary(eps)
 
             # 确认稿 r3 反馈①：SQL 摘要窄列单行截断，完整 SQL 悬浮 title 预览
             sql_full = _escape(r["sql_query"])
@@ -4553,22 +4674,18 @@ function setReportsView(v, save) {{
     {_link_btn(f"/config/reports/{rpt_id}/edit", "✎", "btn btn-outline btn-sm btn-icon", title="编辑")}
     {_link_btn(f"/config/reports/{rpt_id}/copy", "⧉", "btn btn-outline btn-sm btn-icon", title="复制")}
     {build_delete_form_html(f"/config/reports/{rpt_id}/delete", _report_delete_confirm(r, api_endpoints_map), button_cls=" btn-icon", label="🗑", btn_title="删除报表")}""")
-            sched_badge = build_schedule_flags_badge_html(
-                (schedules_map or {}).get(rpt_id, {}).get('enabled'), r.get('keepalive_enabled'))
-
-            # UI v2 方案 A：10 列表格 → 行卡片（名称 / 状态 chip / 配置 chips / 连接池 / 接口 / 备注 / SQL）
+            # UI v2 方案 A：10 列表格 → 行卡片（统一标识 / 连接池 / 分页 / 接口入口 / 备注 / SQL）
             # 原 10 列在 1440 视口右栏（856px）内必然挤压（名称列曾被压成一字一行）
             rows += f"""<div class="rpt-row" id="report-{rpt_id}">
   <label class="pick"><input type="checkbox" class="report-checkbox" value="{rpt_id}" onchange="updateBatchCount()"></label>
   <div class="rpt-main">
     <div class="rpt-line1">
-      <a class="nm" href="/report?id={rpt_id}" target="_blank" rel="noopener">{_escape(r['name'])}</a>{sched_badge}
+      <a class="nm" href="/report?id={rpt_id}" target="_blank" rel="noopener">{_escape(r['name'])}</a>
     </div>
     <div class="rpt-meta">
-      <span class="cfg-chip">分页 <b>{r['default_page_size']}</b></span>
-      <span class="cfg-chip{' ok' if prefer_cache else ''}">{'缓存 ' + (str(cache_ttl_hours) + 'h' if cache_ttl_hours else '永久') if prefer_cache else '不缓存'}</span>
+      {badges_list}
       {pool_cell}
-      <span class="cfg-chip">{api_plain}</span>
+      <span class="cfg-chip">分页 <b>{r['default_page_size']}</b></span>
     </div>
     <div class="rpt-memo"{memo_title_attr}>{memo_display}</div>
     <div class="rpt-sql" title="{sql_full}">{sql_short}</div>
@@ -4578,16 +4695,16 @@ function setReportsView(v, save) {{
 
             cards += f"""<div class="rpt-card" id="report-card-{rpt_id}">
   <input type="checkbox" class="report-checkbox rc-pick" value="{rpt_id}" onchange="updateBatchCount()" title="勾选以批量操作">
-  <div class="rc-top"><span class="rc-name"><a href="/report?id={rpt_id}" target="_blank" rel="noopener">{_escape(r['name'])}</a>{sched_badge}</span></div>
+  <div class="rc-top"><span class="rc-name"><a href="/report?id={rpt_id}" target="_blank" rel="noopener">{_escape(r['name'])}</a></span></div>
   <div class="rc-sql" title="{sql_full}">{sql_short}</div>
-  <div class="rc-meta">{pool_cell}
-    {card_cache_badge}
+  <div class="rc-meta">{badges_card}
+    {pool_cell}
     <span class="badge badge-info">分页 {r['default_page_size']}</span>
   </div>
   <div class="rc-memo"{memo_title_attr}>备注：{memo_plain}</div>
   <div class="rc-foot">
     <span class="rc-ops">{ops_html}</span>
-    <a class="rc-api" href="/config/reports/{rpt_id}/edit#api-endpoints" title="{_escape(r['name'])} 的 API 接口">{api_plain}</a>
+    <a class="rc-api" href="/config/reports/{rpt_id}/edit#api-endpoints" title="{_escape(api_tooltip or (str(r['name']) + ' 的 API 接口'))}">API 接口</a>
   </div>
 </div>"""
         return rows, cards
@@ -6027,21 +6144,6 @@ def _api_endpoint_url(report_id, ep_id, action: str = "edit") -> str:
 # ---------------------------------------------------------------------------
 
 _SCHED_MISFIRE_LABELS = {"skip": "跳过", "run_once": "补跑一次"}
-
-
-def build_schedule_flags_badge_html(sched_flag, keepalive_flag) -> str:
-    """报表列表名称后的功能徽标：{_icon("calendar")}=已配定时、{_icon("refresh")}=已开保活（纯文本符号）。
-
-    两项均未启用时返回空串（不渲染单元格内容变化，仅追加徽标）。
-    """
-    parts = ""
-    if int(sched_flag or 0) == 1:
-        parts += f'<span title="已配置定时执行">{_icon("calendar")}</span>'
-    if int(keepalive_flag or 0) == 1:
-        parts += f'<span title="已开启缓存保活">{_icon("refresh")}</span>'
-    if parts:
-        parts = f' <span>{parts}</span>'
-    return parts
 
 
 def _format_schedule_plan(sched: dict) -> str:

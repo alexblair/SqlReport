@@ -73,6 +73,7 @@ from render import (
     build_filter_action_html, build_clear_filters_href,
     build_report_switcher_html,
     build_api_urls_section_html,
+    build_report_badges_html,
     build_cell_pop_html, build_flash_html,
     EXPORT_CLIPBOARD_JS,
     _MD_CSS,
@@ -2257,14 +2258,14 @@ def render_report_selector(conn) -> str:
     cat_tree = db.get_category_tree(conn)
     cat_names = {c["id"]: c["name"] for c in all_cats}
 
-    # 徽标数据：API 数、定时、保活（与报表配置页同语义；表缺失时降级为空）
-    api_count: dict[int, int] = {}
+    # 徽标数据：API 端点明细、定时（与报表管理同语义；表缺失时降级为空）
+    api_endpoints_map: dict[int, list] = {}
     sched_report_ids: set[int] = set()
     try:
         for ep in db.get_all_api_endpoints(conn):
             rid = ep.get("report_id")
             if rid is not None:
-                api_count[rid] = api_count.get(rid, 0) + 1
+                api_endpoints_map.setdefault(rid, []).append(ep)
         for s in db.get_all_schedules(conn):
             if not s.get("enabled"):
                 continue
@@ -2282,16 +2283,6 @@ def render_report_selector(conn) -> str:
         else:
             uncategorized.append(r)
 
-    def _badge(kind: str) -> str:
-        m = {
-            "sched": '<span class="badge badge-warn">定时</span>',
-            "keep": '<span class="badge badge-ok">保活</span>',
-            # 写状态三态（m00206）：纯读不挂标；含写拒绝=黄，含写放行=红
-            "deny": '<span class="badge badge-warn">禁止写</span>',
-            "write": '<span class="badge badge-danger">写操作</span>',
-        }
-        return m.get(kind, "")
-
     def _card(r: dict) -> str:
         rid = r["id"]
         cid = r.get("category_id")
@@ -2299,28 +2290,17 @@ def render_report_selector(conn) -> str:
         memo = (r.get("memo") or "").strip()
         memo_short = _escape(memo[:60] + ("…" if len(memo) > 60 else ""))
         kw = _escape((r.get("name") or "") + " " + memo).lower()
-        tags = []
-        if rid in sched_report_ids:
-            tags.append(_badge("sched"))
-        if r.get("keepalive_enabled"):
-            tags.append(_badge("keep"))
-        # 徽标只看「SQL 是否含写」+「allow_write」的组合，不看 allow_write 单值：
-        # 纯读报表 historically 会被压成 0，旧逻辑（not allow_write）于是招出红标噪音。
-        if sql_contains_write(r.get("sql_query") or ""):
-            if int(r.get("allow_write", 1) or 0):
-                tags.append(_badge("write"))
-            else:
-                tags.append(_badge("deny"))
-        n_api = api_count.get(rid, 0)
-        if n_api:
-            tags.append(f'<span class="badge badge-info">{n_api} 个 API</span>')
+        # 标识逻辑与报表管理唯一来源（render.build_report_badges_html）
+        tags = build_report_badges_html(
+            r, is_scheduled=rid in sched_report_ids,
+            api_endpoints=api_endpoints_map.get(rid), form="card")
         return (
             f'<a class="report-card" href="/report?id={rid}" '
             f'data-cat="{_escape(cname)}" data-kw="{kw}">'
             f'<div class="t">{_escape(r["name"])}</div>'
             f'<div class="meta">{_escape(cname)}</div>'
             + (f'<div class="desc">{memo_short}</div>' if memo_short else "")
-            + f'<div class="tags">{"".join(tags)}</div></a>'
+            + f'<div class="tags">{tags}</div></a>'
         )
 
     def _tree(nodes: list[dict], depth: int = 0) -> str:

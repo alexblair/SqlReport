@@ -26,10 +26,12 @@ def _render_category_section_parts(conn):
     for ep in all_endpoints:
         rid = ep["report_id"]
         api_endpoints_map.setdefault(rid, []).append(ep)
-    # 定时徽标数据源（scheduler T4）：report_id → 任务行（仅启用任务出 ⏰）
+    # 定时徽标数据源：report_id → 启用中任务行（与报表中心 sched_report_ids 同语义）
     schedules_map: dict[int, dict] = {}
     try:
         for s in db.get_all_schedules(conn):
+            if not s.get("enabled"):
+                continue
             for rid in s.get("report_ids") or []:
                 schedules_map[rid] = s
     except Exception:

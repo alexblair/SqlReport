@@ -1830,7 +1830,7 @@ class TestBuildCategorySectionHtml(unittest.TestCase):
         self.assertIn("batch-bar", result)
         self.assertIn("批量修改连接池", result)
         self.assertIn("批量设置分类", result)
-        self.assertIn("批量更新缓存配置", result)
+        self.assertIn("应用缓存设置", result)
         self.assertIn("批量删除报表", result)
         self.assertIn("batchDeleteReports()", result)
         self.assertIn("/config/reports/batch-delete", result)

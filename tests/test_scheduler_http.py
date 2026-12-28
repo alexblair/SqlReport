@@ -5,8 +5,8 @@
        spec §7.3）；「缓存保活」折叠区保留并回显
 - G9  报表保存只落保活字段；即使请求携带旧 schedule 字段也不创建任务行
        （折叠区退役后该路径彻底关闭）；复制报表不继承任务（防双跑）
-- G11 报表管理列表徽标 ⏰/♻（仅启用任务出 ⏰）；管理页 /config/scheduler
-       列表列 + 全局停用横幅（B17 页面可看不可自动跑）
+- G11 报表管理统一文字标识「定时」/「保活」（仅启用任务出「定时」）；
+       管理页 /config/scheduler 列表列 + 全局停用横幅（B17 页面可看不可自动跑）
 - B21 手动触发端点（全局停用/未启动降级为一次性实例同步执行）、启停端点
        （重新启用且 next 过期 → 重算未来）、删除端点与审计
 - 审计动作：create_schedule / toggle_schedule / delete_schedule /
@@ -378,12 +378,9 @@ class TestSchedulerPage(SchedulerHttpTest):
         self.assertIn("报表A", body)
 
     def test_reports_list_badges(self):
-        """列表徽标：⏰=已配启用任务，♻=已开保活。
-
-        断言用 title 属性精确定位（页面「定时执行」折叠区标题本身
-        含 ⏰ 字样，裸字符断言会误报）。
-        """
-        badge_sched = '<span title="已配置定时执行">' + _icon("calendar") + '</span>'
+        """报表中心/报表管理统一文字标识：启用任务出「定时」、保活出「保活」。"""
+        badge_sched = '<span class="badge badge-warn">定时</span>'
+        badge_keep = '<span class="badge badge-ok">保活</span>'
         conn = _get_conn()
         conn.execute("UPDATE report_configs SET keepalive_enabled=1,"
                      "keepalive_ahead_seconds=600 WHERE id=1")
@@ -397,7 +394,7 @@ class TestSchedulerPage(SchedulerHttpTest):
             _, body, _ = self._get("/config")
             body = config.render_reports_page(conn)
             self.assertIn(badge_sched, body)
-            self.assertIn(_icon("refresh"), body)
+            self.assertIn(badge_keep, body)
             # 停用任务不出定时徽标
             conn.execute(
                 "UPDATE report_schedules SET enabled=0 WHERE id=?",
@@ -405,7 +402,7 @@ class TestSchedulerPage(SchedulerHttpTest):
             conn.commit()
             body = config.render_reports_page(conn)
             self.assertNotIn(badge_sched, body)
-            self.assertIn(_icon("refresh"), body)
+            self.assertIn(badge_keep, body)
         finally:
             conn.close()
 

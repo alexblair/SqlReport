@@ -34,7 +34,7 @@
 | Session 滑动 + 限流 + next 白名单 | mastered | 改登录 |
 | result_transform 单一语义 | mastered | 改筛选 |
 | 写护栏三端 + 静态 `.json` 再拦 | mastered | 改 allow_write |
-| allow_write 保存归一（纯读强制 0）与卡片三态徽标 | mastered | 改报表保存/报表中心卡片 |
+| allow_write 保存归一与报表标识唯一来源 | mastered | 改报表保存/两页标识：`render.build_report_badges_html` + `tests/test_report_badges_parity.py` |
 | 导出默认 gbk、先截断后筛 | mastered | 改导出 |
 | 双引擎迁移三处同步 | mastered | 改表 |
 | API Key 语义（公开 vs 全禁）、CORS 空≠允许 | mastered | 改鉴权/跨域 |
@@ -42,7 +42,7 @@
 | render 单一来源 + 嵌套 form | mastered | 新 UI |
 | ui-redesign / UI v2「石墨·鸢尾」布局与组件口径 | mastered | 改页面布局/组件/CSS 前读 06 卷与 visual-spec |
 | vendor hash = CSS+JS 拼接哈希 | mastered | 改 CSS/JS |
-| L1/L2/L3 + 保活先算后换 | mastered | 改缓存 |
+| L1/L2/L3 + 保活先算后换（ahead=0 不触发≠到期重建） | mastered | 改缓存 |
 | 静态文件生命周期：建立(miss落盘)→存活(NGINX直出/应用hit)→失效(配置变更/超期扫描删文件)→重建(首次访问回源)；超期判定与 `try_read` 共用 `resolve_generation_file`，只删公开端点 | mastered | 改 static_cache / scheduler 扫描 / NGINX 静态优先时 |
 | scheduler exclusions ≠ nested_filter | mastered | 改调度 |
 | 审计 type（含 `cors` 拦截诊断） | mastered | 改审计 |
@@ -52,7 +52,7 @@
 | UI 先可交互 HTML 确认、严格按确认稿（硬性 #17） | mastered | 设计稿/UI 优化 |
 | 嵌套筛选三层值帮助：入口显隐、L1 过滤+预览、L2 搜索、`nfHelpTarget` | mastered | 改 filter_help / 嵌套构建器 / 帮助样式时；预览 JS 与 `resolve_expression` 同步 |
 | 空规则/无配置时【应用嵌套筛选】= 无操作（根分组空不报错、不提交）；仅「有内容但子分组空」拦截 | mastered | 改 nfValidate / applyNestedFilter 时；E2E `nested-empty-apply-check.mjs` |
-| 条件切换的值控件形态由 DOM 重建负责（JSON 同步 ≠ 重绘；`nfSetOp` 恒 `nfRender()`） | mastered | 改嵌套筛选操作符/值类型时；真 V8 探针 RED→GREEN + 回退反证（2026-12-09 BUG） |
+| 条件切换的值控件形态由 DOM 重建负责（JSON 同步 ≠ 重绘；`nfSetOp` 恒 `nfRender()`） | mastered | 改嵌套筛选值控件/操作符；V8 探针 RED→GREEN |
 | BUG 先第一性原理 + 根因自证：分层 → 可观测预测 → 最小探针 RED→GREEN（硬性 #24） | mastered | 现象「改了没变化」/只改变手感时 |
 | PC 与移动端交互意图一致（差异仅承载方式）；两端都测，列允许理由（硬性 #25） | mastered | 任何交互/BUG 复查；弹层/滚动容器差异时 |
 | `cache_info.source` / `snapshot_written` 取数来源标注 | mastered | 改缓存徽标时 |
@@ -64,7 +64,7 @@
 | `filter_rows` 单趟化反而更慢 | mastered | 想优化 filter 时 |
 | 测试进程会连生产 Redis（无隔离时） | mastered | 写涉及缓存的测试时 |
 | 断言「隔离是否生效」的测试不能自己 import tests | mastered | 写环境守卫类测试时 |
-| 写判定分工：`sql_contains_write` vs `sql_has_persistent_write` | mastered | 动 allow_write / skip_cache_read / 静态护栏时；两函数对 WITH 共用 `_with_statement_has_write`，对纯读 CTE 同结论 |
+| 写判定分工：`sql_contains_write` vs `sql_has_persistent_write` | mastered | 动 allow_write / 缓存 / 静态护栏；WITH 共用 `_with_statement_has_write` |
 | 执行失败错误引导：`_ERROR_GUIDES` → `error_guide` → `render_sql_error_section` | practiced | 新增报错/改报错页时；三段式（发生什么/可能原因/如何解决）+【编辑】入口；数字键主文案取 `_DB_ERRNO_HINTS` 防漂移 |
 | 静态护栏是**并集**（权限判定 + 持久写判定） | practiced | 改静态分支条件时 |
 | `INTO OUTFILE`/`INTO DUMPFILE` 属持久写 | mastered | 改写判定关键词时 |
@@ -93,7 +93,7 @@ kb=<repo>/docs/compose/knowledge/   # 仓库根相对；主目录可变，勿写
 index=codegraph ok（计数与版本以 docs/compose/knowledge/README.md 为准）
 sources=code+AGENTS+README+explore agents
 gaps=none blocking
-last_sync=2026-12-24（报表质量检测：多子表/语句计时、写报表排除与执行时记录、动态阈值+连接池覆盖、调度 task_type=quality、结果 JSON 文件存储；spec/plan 同日入库）
+last_sync=2026-12-28（报表中心/管理标识统一为 `render.build_report_badges_html`：写三态/定时/保活/缓存带时间/API；前次 12-24 质量检测同库）
 ```
 
 > 变更史归档在 `docs/compose/reports/` 与各 spec；本文件只保留当前状态。

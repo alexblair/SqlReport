@@ -42,6 +42,7 @@
 - misfire：启动扫描 interval 合并 / daily skip|run_once；**启动扫描与 tick 派发共用 `config_db.get_due_schedules`**（不得各写一份带阈值的 SQL）
 - 执行：`execute_report(..., force_rebuild=True)`；成功回写 Redis+L1  
 - 保活 tick：剩余 TTL < ahead → rebuild + 联动 `rebuild_static_endpoint_file`；**按独立节拍 `_KEEPALIVE_INTERVAL_SECONDS=300` 跑**（曾随 tick_seconds=30 每轮全量扫，`_next_keepalive_at` 是死字段；B4-1 修）；连接必须 try/finally 包住（曾无外壳，SELECT 抛异常即泄漏）
+- **保活完整触发条件（2026-12-28 文案与代码对齐）**：`keepalive_enabled=1` + `keepalive_ahead_seconds>0` + 关联至少一个 `enabled=1` 且 `fail_count<MAX_FAIL_COUNT` 的定时任务 + `prefer_cache=1` + `cache_ttl_hours>0` + Redis 可用 + 快照剩余 TTL（按 `updated_at + ttl_hours*3600 - now` 估算）< ahead。`ahead=0` = **不触发保活**（并非「到期后重建」，到期后仍由首次请求自然 miss 重建）；建议 ahead ≥ 600 秒以免错过 300 秒扫描节拍。单报表编辑页勾选保活时 ahead=0 自动补 600；批量 `POST /config/reports/batch-cache` 支持 `keepalive_switch` / `modify_keepalive_ahead` / `keepalive_ahead_seconds` → `config_db.batch_update_report_keepalive`（不改即保持原值；启用保活自动写入默认 600 秒）
 - 静态超期扫描 tick：`_STATIC_SWEEP_INTERVAL_SECONDS=300`，`_maybe_run_static_cache_sweep` → `run_static_cache_sweep`；删超期静态文件让 NGINX 回源触发惰性重建（与保活「覆盖写回、延寿」互补）；`log_type=scheduler`、`action=expire_static_cache`
 - 审计：`log_type=scheduler`；任务级开关默认关  
 - 质量检测（2026-12-24）：`quality_check` 按语句/子表计时；主动检测用全新连接、不读写缓存、事务回滚（不设 SESSION READ ONLY，防 1792 误杀会话语句），含 `write` 语句报表整份跳过不执行；写报表在 `execute_report` 真实用户执行时逐语句记录（`force_rebuild`/预览不记）；运行先写全部 `pending` 明细，详情页轮询 `/quality/run/status` 局部更新并保留展开态，完成后显示「本次检测已完成」；结果 JSON 文件存 `quality-results/`，`retention_days` 自动/手动清理  

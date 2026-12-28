@@ -2249,6 +2249,36 @@ def batch_update_report_cache(
     return cur.rowcount
 
 
+def batch_update_report_keepalive(
+    conn,
+    report_ids: list[int],
+    keepalive_enabled,
+    keepalive_ahead_seconds,
+) -> int:
+    """批量更新报表的缓存保活配置（开关 + 提前量），返回更新的行数。
+
+    只更新 non-None 的字段，保留 None 字段的原值；与单报表表单同口径，
+    ahead_seconds=0 表示不触发保活。
+    """
+    sets = []
+    params = []
+    if keepalive_enabled is not None:
+        sets.append("keepalive_enabled=?")
+        params.append(int(bool(keepalive_enabled)))
+    if keepalive_ahead_seconds is not None:
+        sets.append("keepalive_ahead_seconds=?")
+        params.append(int(keepalive_ahead_seconds))
+    if not sets:
+        return 0
+    placeholders = _placeholders(len(report_ids))
+    cur = conn.execute(
+        f"UPDATE report_configs SET {','.join(sets)} WHERE id IN ({placeholders})",
+        params + report_ids,
+    )
+    conn.commit()
+    return cur.rowcount
+
+
 # ---------------------------------------------------------------------------
 # 报表层级（分类）CRUD
 # ---------------------------------------------------------------------------
